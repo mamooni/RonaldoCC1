@@ -353,6 +353,30 @@
         </p>
       </section>
 
+      <section class="admin__block" id="manualWalletCredit">
+        <h2 class="admin__section">Manual Wallet Credit</h2>
+        <p class="admin__sub">Credit a registered customer's wallet directly. This does not create a deposit request.</p>
+        <form id="manualWalletCreditForm" class="lp-admin-panel" style="margin:0">
+          <div class="lp-admin-grid">
+            <label class="lp-admin-field">Customer account
+              <select id="manualCreditUser" name="user_id" required>
+                <option value="">Select a customer</option>
+              </select>
+            </label>
+            <label class="lp-admin-field">Amount (USD)
+              <input id="manualCreditAmount" name="amount" type="number" min="0.01" max="80000" step="0.01" placeholder="25.00" required>
+            </label>
+            <label class="lp-admin-field">Reason / reference (optional)
+              <input id="manualCreditReason" name="reason" type="text" maxlength="180" placeholder="e.g. Customer compensation">
+            </label>
+          </div>
+          <div class="lp-admin-actions">
+            <button class="lp-admin-button" type="submit" id="manualCreditSubmit">Credit Wallet</button>
+          </div>
+          <p id="manualCreditMessage" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+
       <section class="admin__block">
         <h2 class="admin__section">Users</h2>
         <div class="admin__scroll">
