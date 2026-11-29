@@ -2029,6 +2029,7 @@ POST_ROUTES = {
     "/api/legitimate-product-checkout": "api_legitimate_product_checkout",
     "/api/legitimate-product-name": "api_legitimate_product_name",
     "/api/admin/payment": "api_admin_payment",
+    "/api/admin/credit": "api_admin_credit",
     "/api/admin/expensive-products": "api_admin_expensive_products",
     "/api/admin/expensive-products/import-draft": "api_admin_import_expensive_draft",
     "/api/admin/expensive-products/drafts/repair-order": "api_admin_repair_expensive_draft_order",
@@ -3080,6 +3081,75 @@ class Handler(BaseHTTPRequestHandler):
             "cheap_orders": cheap_orders,
             "expensive_orders": expensive_orders,
             "legitimate_orders": legitimate_orders,
+        })
+
+    def api_admin_credit(self, payload):
+        """Credit a customer's wallet directly; admin-only and audited."""
+        admin = self._require_admin()
+        if admin is None:
+            return self._json(403, {"error": "Admins only."})
+
+        if admin_throttle.hit(admin["id"]):
+            return self._error(429, "Slow down for a moment.")
+
+        if not isinstance(payload, dict):
+            return self._json(400, {"error": "Invalid request."})
+
+        try:
+            user_id = int(payload.get("user_id"))
+        except (TypeError, ValueError):
+            return self._json(400, {"error": "Select a customer account."})
+
+        cents, amount_error = parse_cents(
+            payload.get("amount"), low=1, high=8000000
+        )
+        if amount_error:
+            return self._json(400, {"error": amount_error})
+
+        reason = str(payload.get("reason") or "").strip()
+        if len(reason) > 180:
+            return self._json(400, {"error": "Reason must be 180 characters or fewer."})
+
+        now = int(time.time())
+        with db(write=True) as conn:
+            customer = conn.execute(
+                "SELECT id, username, email FROM users WHERE id = ? AND role = 'user'",
+                (user_id,),
+            ).fetchone()
+            if customer is None:
+                return self._json(404, {"error": "Customer account not found."})
+
+            credited = conn.execute(
+                "UPDATE users SET balance_cents = balance_cents + ? "
+                "WHERE id = ? AND role = 'user'",
+                (cents, user_id),
+            )
+            if credited.rowcount != 1:
+                return self._json(409, {"error": "The customer wallet could not be updated."})
+
+            updated = conn.execute(
+                "SELECT balance_cents FROM users WHERE id = ?",
+                (user_id,),
+            ).fetchone()
+
+            audit(
+                conn,
+                "wallet.manual_credit",
+                actor=admin,
+                target=user_id,
+                detail=(
+                    f"Credited {dollars(cents):.2f} USD to {customer['username']} "
+                    f"(user #{user_id}); reason: {reason or 'not supplied'}"
+                ),
+                ip=self.client_address[0],
+            )
+
+        return self._json(200, {
+            "ok": True,
+            "user_id": user_id,
+            "username": customer["username"],
+            "credited": dollars(cents),
+            "balance": dollars(updated["balance_cents"]),
         })
 
     def api_admin_payment(self, payload):
