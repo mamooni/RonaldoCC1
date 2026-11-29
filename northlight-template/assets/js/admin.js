@@ -38,6 +38,12 @@
     expensiveOrdersEmpty: document.getElementById("expensiveOrdersEmpty"),
     legitimateOrdersBody: document.getElementById("legitimateOrdersBody"),
     legitimateOrdersEmpty: document.getElementById("legitimateOrdersEmpty"),
+    manualCreditForm: document.getElementById("manualWalletCreditForm"),
+    manualCreditUser: document.getElementById("manualCreditUser"),
+    manualCreditAmount: document.getElementById("manualCreditAmount"),
+    manualCreditReason: document.getElementById("manualCreditReason"),
+    manualCreditSubmit: document.getElementById("manualCreditSubmit"),
+    manualCreditMessage: document.getElementById("manualCreditMessage"),
   };
 
   /* ------------------------------------------------------------- helpers -- */
@@ -158,6 +164,31 @@
 
   function renderUsers(users) {
     ui.usersBody.innerHTML = "";
+
+    if (ui.manualCreditUser) {
+      var selectedCustomer = ui.manualCreditUser.value;
+      ui.manualCreditUser.replaceChildren();
+      var placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.textContent = "Select a customer";
+      ui.manualCreditUser.appendChild(placeholder);
+
+      users.filter(function (user) {
+        return user.role === "user";
+      }).forEach(function (user) {
+        var option = document.createElement("option");
+        option.value = String(user.id);
+        option.textContent = user.username + " · " + user.email +
+          " · Wallet " + money(user.balance);
+        ui.manualCreditUser.appendChild(option);
+      });
+
+      if (selectedCustomer && users.some(function (user) {
+        return String(user.id) === selectedCustomer && user.role === "user";
+      })) {
+        ui.manualCreditUser.value = selectedCustomer;
+      }
+    }
 
     users.forEach(function (user) {
       var tr = document.createElement("tr");
@@ -398,6 +429,76 @@
   });
 
   if (ui.refresh) ui.refresh.addEventListener("click", load);
+
+  if (ui.manualCreditForm) {
+    ui.manualCreditForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+
+      var userId = Number(ui.manualCreditUser.value);
+      var amount = String(ui.manualCreditAmount.value || "").trim();
+      var reason = String(ui.manualCreditReason.value || "").trim();
+
+      if (!Number.isSafeInteger(userId) || userId <= 0 || !amount) {
+        if (ui.manualCreditMessage) {
+          ui.manualCreditMessage.textContent = "Select a customer and enter an amount.";
+        }
+        return;
+      }
+
+      if (!window.confirm(
+        "Credit $" + Number(amount).toFixed(2) + " to the selected customer's wallet?"
+      )) {
+        return;
+      }
+
+      var buttonLabel = ui.manualCreditSubmit.textContent;
+      ui.manualCreditSubmit.disabled = true;
+      ui.manualCreditSubmit.textContent = "Crediting…";
+      if (ui.manualCreditMessage) ui.manualCreditMessage.textContent = "";
+
+      fetch("api/admin/credit", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          user_id: userId,
+          amount: amount,
+          reason: reason
+        })
+      })
+        .then(function (response) {
+          return response.json().catch(function () { return {}; }).then(function (body) {
+            return { ok: response.ok, body: body };
+          });
+        })
+        .then(function (result) {
+          if (!result.ok) {
+            throw new Error(result.body.error || "Wallet credit failed.");
+          }
+
+          if (ui.manualCreditMessage) {
+            ui.manualCreditMessage.textContent =
+              "$" + Number(result.body.credited).toFixed(2) +
+              " credited to " + result.body.username +
+              ". New wallet balance: $" +
+              Number(result.body.balance).toFixed(2) + ".";
+          }
+
+          ui.manualCreditAmount.value = "";
+          ui.manualCreditReason.value = "";
+          return load();
+        })
+        .catch(function (error) {
+          if (ui.manualCreditMessage) {
+            ui.manualCreditMessage.textContent = error.message || "Could not credit this wallet.";
+          }
+        })
+        .then(function () {
+          ui.manualCreditSubmit.disabled = false;
+          ui.manualCreditSubmit.textContent = buttonLabel;
+        });
+    });
+  }
 
   load();
 })();
