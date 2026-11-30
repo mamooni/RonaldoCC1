@@ -158,6 +158,16 @@
       tr.appendChild(status);
 
       tr.appendChild(cell(stamp(payment.decided_at), "atable__when"));
+
+      var actionCell = document.createElement("td");
+      actionCell.className = "atable__actions";
+      var remove = document.createElement("button");
+      remove.className = "abtn abtn--no";
+      remove.type = "button";
+      remove.setAttribute("data-delete-payment", payment.id);
+      remove.textContent = "Delete";
+      actionCell.appendChild(remove);
+      tr.appendChild(actionCell);
       ui.historyBody.appendChild(tr);
     });
   }
@@ -421,6 +431,42 @@
         button.textContent = label;
       });
   }
+
+  ui.historyBody.addEventListener("click", function (event) {
+    var button = event.target.closest("[data-delete-payment]");
+    if (!button) return;
+    var id = button.getAttribute("data-delete-payment");
+    if (!window.confirm(
+      "Delete payment #" + id + " from payment history?\\n\\n" +
+      "Confirmed revenue will decrease if this payment was confirmed. " +
+      "The customer's wallet balance will remain unchanged."
+    )) return;
+
+    var label = button.textContent;
+    button.disabled = true;
+    button.textContent = "Deleting…";
+    fetch("api/admin/payment/delete", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: Number(id) })
+    })
+      .then(function (response) {
+        return response.json().catch(function () { return {}; }).then(function (body) {
+          return { ok: response.ok, body: body };
+        });
+      })
+      .then(function (result) {
+        if (!result.ok) throw new Error(result.body.error || "Could not delete payment.");
+        note("Payment #" + id + " deleted. Confirmed revenue has been recalculated; customer wallet unchanged.", "ok");
+        return load();
+      })
+      .catch(function (error) {
+        note(error.message || "Could not reach the server.", "warn");
+        button.disabled = false;
+        button.textContent = label;
+      });
+  });
 
   ui.pendingBody.addEventListener("click", function (event) {
     var button = event.target.closest("[data-decide]");
