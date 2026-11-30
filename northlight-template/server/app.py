@@ -2029,6 +2029,7 @@ POST_ROUTES = {
     "/api/legitimate-product-checkout": "api_legitimate_product_checkout",
     "/api/legitimate-product-name": "api_legitimate_product_name",
     "/api/admin/payment": "api_admin_payment",
+    "/api/admin/payment/delete": "api_admin_delete_payment",
     "/api/admin/credit": "api_admin_credit",
     "/api/admin/expensive-products": "api_admin_expensive_products",
     "/api/admin/expensive-products/import-draft": "api_admin_import_expensive_draft",
@@ -3150,6 +3151,56 @@ class Handler(BaseHTTPRequestHandler):
             "username": customer["username"],
             "credited": dollars(cents),
             "balance": dollars(updated["balance_cents"]),
+        })
+
+    def api_admin_delete_payment(self, payload):
+        """Delete a decided payment from history without changing the customer's wallet."""
+        admin = self._require_admin()
+        if admin is None:
+            return self._json(403, {"error": "Admins only."})
+        if admin_throttle.hit(admin["id"]):
+            return self._error(429, "Slow down for a moment.")
+        if not isinstance(payload, dict):
+            return self._error(400, "Invalid request.")
+
+        try:
+            payment_id = int(payload.get("id"))
+            if payment_id < 1:
+                raise ValueError
+        except (TypeError, ValueError):
+            return self._error(400, "A valid payment ID is required.")
+
+        with db(write=True) as conn:
+            payment = conn.execute(
+                "SELECT id, user_id, amount_cents, status FROM payments WHERE id = ?",
+                (payment_id,),
+            ).fetchone()
+            if payment is None:
+                return self._error(404, "Payment not found.")
+            if payment["status"] not in ("confirmed", "failed", "cancelled"):
+                return self._error(409, "Only payments in history can be deleted.")
+
+            # Keep an audit trail, but remove the payment from the dashboard.
+            # Deliberately do not touch users.balance_cents: wallet funds remain unchanged.
+            audit(
+                conn,
+                "payment.delete",
+                actor=admin,
+                target=payment_id,
+                detail=(
+                    f"Deleted {payment['status']} payment of "
+                    f"{dollars(payment['amount_cents']):.2f} for user #{payment['user_id']}; "
+                    "wallet balance unchanged"
+                ),
+                ip=self.client_address[0],
+            )
+            conn.execute("DELETE FROM payments WHERE id = ?", (payment_id,))
+
+        return self._json(200, {
+            "ok": True,
+            "id": payment_id,
+            "wallet_unchanged": True,
+            "message": "Payment removed from history. Customer wallet was not changed.",
         })
 
     def api_admin_payment(self, payload):
