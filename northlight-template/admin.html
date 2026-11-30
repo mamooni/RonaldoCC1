@@ -29,6 +29,17 @@
       #csvPreview th,#csvPreview td{padding:8px;border-bottom:1px solid var(--line,#ddd);text-align:left}
       @media(max-width:850px){.lp-admin-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
       @media(max-width:600px){.lp-admin-grid{grid-template-columns:1fr}.lp-admin-item{align-items:flex-start;flex-direction:column}}
+
+      /* Admin workspace: separate the long console into focused pages. */
+      .admin__section-nav{display:flex;gap:8px;overflow-x:auto;padding:10px 0 14px;margin:18px 0 8px;border-bottom:1px solid var(--line,#ddd);-webkit-overflow-scrolling:touch}
+      .admin__section-nav button{flex:0 0 auto;border:1px solid var(--line,#ddd);border-radius:9px;padding:10px 15px;background:var(--surface,#fff);color:inherit;font:inherit;font-weight:650;cursor:pointer;white-space:nowrap}
+      .admin__section-nav button[aria-current="page"]{background:var(--accent,#222);border-color:var(--accent,#222);color:#fff}
+      .admin__page-panel{min-width:0}
+      .admin__page-panel[hidden]{display:none!important}
+      .admin__page-title{font-size:1.15rem;font-weight:750;margin:14px 0 4px}
+      .admin__page-hint{color:var(--muted,#777);margin:0 0 14px;font-size:.9rem}
+      @media(max-width:600px){.admin__section-nav{margin-left:-4px;margin-right:-4px;padding-left:4px;padding-right:4px}.admin__section-nav button{padding:9px 12px;font-size:.9rem}}
+
     </style>
   </head>
 
@@ -703,7 +714,7 @@
     <script src="assets/js/cart.js" defer></script>
     <script src="assets/data/flags-data.js" defer></script>
     <script src="assets/js/countries.js" defer></script>
-    <script src="assets/js/admin.js?v=20261130-1" defer></script>
+    <script src="assets/js/admin.js?v=20261130-2" defer></script>
     <script src="assets/js/expensive-products-admin.js?v=20261122-2" defer></script>
     <script src="assets/js/legitimate-admin.js?v=20261127-1" defer></script>
     <script src="assets/js/session.js" defer></script>
