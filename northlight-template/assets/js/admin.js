@@ -88,6 +88,105 @@
     return span;
   }
 
+  /* -------------------------------------------------------- admin pages -- */
+
+  function setupAdminPages() {
+    var main = document.querySelector(".page--admin");
+    if (!main || main.dataset.pagesReady === "1") return;
+    main.dataset.pagesReady = "1";
+
+    var definitions = [
+      { id: "overview", label: "Overview", title: "Overview", hint: "A quick view of your store activity." },
+      { id: "payments", label: "Payments", title: "Payments", hint: "Review incoming payments and manage payment history." },
+      { id: "orders", label: "Orders", title: "Orders", hint: "Review orders across your catalogues." },
+      { id: "customers", label: "Customers", title: "Customers", hint: "Manage customer accounts and wallet credits." },
+      { id: "enroll", label: "Enroll products", title: "Enroll products", hint: "Manage your Enroll product catalogue and drafts." },
+      { id: "legitimate", label: "Legitimate products", title: "Legitimate products", hint: "Add and manage published legitimate catalogue products." },
+      { id: "imports", label: "Imports", title: "Imports", hint: "Import legitimate catalogue products from a CSV file." }
+    ];
+
+    var stats = main.querySelector(".astats");
+    var blocks = Array.prototype.slice.call(main.querySelectorAll(":scope > .admin__block"));
+    var nav = document.createElement("nav");
+    nav.className = "admin__section-nav";
+    nav.setAttribute("aria-label", "Admin pages");
+    var workspace = document.createElement("div");
+    workspace.className = "admin__workspace";
+    var panels = {};
+
+    definitions.forEach(function (definition) {
+      var panel = document.createElement("section");
+      panel.className = "admin__page-panel";
+      panel.id = "adminPage-" + definition.id;
+      panel.hidden = true;
+
+      var title = document.createElement("h2");
+      title.className = "admin__page-title";
+      title.textContent = definition.title;
+      panel.appendChild(title);
+
+      var hint = document.createElement("p");
+      hint.className = "admin__page-hint";
+      hint.textContent = definition.hint;
+      panel.appendChild(hint);
+
+      var button = document.createElement("button");
+      button.type = "button";
+      button.textContent = definition.label;
+      button.setAttribute("data-admin-page", definition.id);
+      button.setAttribute("aria-controls", panel.id);
+      button.addEventListener("click", function () {
+        showPage(definition.id, true);
+      });
+      nav.appendChild(button);
+      workspace.appendChild(panel);
+      panels[definition.id] = panel;
+    });
+
+    function pageFor(block) {
+      var heading = block.querySelector("h2, h3");
+      var label = heading ? heading.textContent.trim().toLowerCase() : "";
+      if (label === "payments to review" || label === "payment history") return "payments";
+      if (label === "non vbv orders" || label === "enroll orders" || label === "legitimate catalogue orders") return "orders";
+      if (label === "manual wallet credit" || label === "users") return "customers";
+      if (label === "expensive products") return "enroll";
+      if (label === "legitimate catalogue products" || label === "manage legitimate catalogue products") return "legitimate";
+      if (label === "import legitimate products from csv") return "imports";
+      return "overview";
+    }
+
+    function showPage(id, updateHash) {
+      if (!panels[id]) id = "overview";
+      definitions.forEach(function (definition) {
+        var active = definition.id === id;
+        panels[definition.id].hidden = !active;
+        var button = nav.querySelector('[data-admin-page="' + definition.id + '"]');
+        if (active) button.setAttribute("aria-current", "page");
+        else button.removeAttribute("aria-current");
+      });
+      if (updateHash && window.location.hash !== "#admin-" + id) {
+        window.history.replaceState(null, "", "#admin-" + id);
+      }
+    }
+
+    if (stats) panels.overview.appendChild(stats);
+    blocks.forEach(function (block) {
+      panels[pageFor(block)].appendChild(block);
+    });
+
+    var note = main.querySelector("#adminNote");
+    if (note) note.insertAdjacentElement("afterend", nav);
+    else main.appendChild(nav);
+    main.appendChild(workspace);
+
+    var initial = (window.location.hash || "").replace("#admin-", "");
+    showPage(panels[initial] ? initial : "overview", false);
+    window.addEventListener("hashchange", function () {
+      var id = (window.location.hash || "").replace("#admin-", "");
+      showPage(panels[id] ? id : "overview", false);
+    });
+  }
+
   /* -------------------------------------------------------------- render -- */
 
   function renderPending(payments) {
@@ -546,5 +645,6 @@
     });
   }
 
+  setupAdminPages();
   load();
 })();
