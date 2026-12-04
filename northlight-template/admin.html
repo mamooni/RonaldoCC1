@@ -319,6 +319,24 @@
       </section>
 
       <section class="admin__block">
+        <h2 class="admin__section">Revenue adjustment</h2>
+        <p class="admin__sub">Add an accounting-only amount to reported revenue. This does not create a payment or change any customer's wallet.</p>
+        <form id="revenueAdjustmentForm" class="admin__form">
+          <label>Amount (USD)<input id="revenueAdjustmentAmount" type="number" min="0.01" max="10000000" step="0.01" value="185.00" required></label>
+          <label>Reason<input id="revenueAdjustmentReason" type="text" maxlength="180" value="Manual revenue adjustment" required></label>
+          <button class="abtn abtn--ok" id="revenueAdjustmentSubmit" type="submit">Add to revenue</button>
+        </form>
+        <p class="admin__empty" id="revenueAdjustmentMessage" aria-live="polite"></p>
+        <div class="admin__scroll">
+          <table class="atable">
+            <thead><tr><th>#</th><th>Amount</th><th>Reason</th><th>Added</th></tr></thead>
+            <tbody id="revenueAdjustmentsBody"></tbody>
+          </table>
+        </div>
+        <p class="admin__empty" id="revenueAdjustmentsEmpty">No manual revenue adjustments yet.</p>
+      </section>
+
+      <section class="admin__block">
         <h2 class="admin__section">Payment history</h2>
         <div class="admin__scroll">
           <table class="atable" id="historyTable">
@@ -745,7 +763,7 @@
     <script src="assets/js/cart.js" defer></script>
     <script src="assets/data/flags-data.js" defer></script>
     <script src="assets/js/countries.js" defer></script>
-    <script src="assets/js/admin.js?v=20261204-3" defer></script>
+    <script src="assets/js/admin.js?v=20261204-4" defer></script>
     <script src="assets/js/expensive-products-admin.js?v=20261122-2" defer></script>
     <script src="assets/js/legitimate-admin.js?v=20261127-1" defer></script>
     <script src="assets/js/session.js" defer></script>
