@@ -380,6 +380,15 @@ CREATE TABLE IF NOT EXISTS postcodes (
     checked_at INTEGER NOT NULL,
     PRIMARY KEY (country, code)
 );
+
+CREATE TABLE IF NOT EXISTS revenue_adjustments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    reason TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    created_by INTEGER
+);
+CREATE INDEX IF NOT EXISTS revenue_adjustments_created ON revenue_adjustments(created_at, id);
 """
 
 # --------------------------------------------------------------------------
@@ -1311,6 +1320,15 @@ def init_mysql():
                 + MYSQL["database"]
                 + "` (phpMyAdmin → Import) and start again."
             )
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS revenue_adjustments ("
+            "id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, "
+            "amount_cents BIGINT NOT NULL, reason VARCHAR(180) NOT NULL, "
+            "created_at BIGINT NOT NULL, created_by INT UNSIGNED NULL, "
+            "KEY revenue_adjustments_created (created_at, id), "
+            "CONSTRAINT revenue_adjustments_positive CHECK (amount_cents > 0)"
+            ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+        )
         # Additive payment-history fields for manual credits and revenue control.
         payment_cols = _table_columns(conn, "payments")
         if "source" not in payment_cols:
@@ -2047,6 +2065,7 @@ POST_ROUTES = {
     "/api/admin/payment/delete": "api_admin_delete_payment",
     "/api/admin/credit": "api_admin_credit",
     "/api/admin/payment/revenue": "api_admin_payment_revenue",
+    "/api/admin/revenue-adjustment": "api_admin_revenue_adjustment",
     "/api/admin/expensive-products": "api_admin_expensive_products",
     "/api/admin/expensive-products/import-draft": "api_admin_import_expensive_draft",
     "/api/admin/expensive-products/drafts/repair-order": "api_admin_repair_expensive_draft_order",
@@ -2928,6 +2947,10 @@ class Handler(BaseHTTPRequestHandler):
                 "SELECT id, username, email, created_at, role, balance_cents "
                 "FROM users ORDER BY id"
             ).fetchall()
+            adjustment_rows = conn.execute(
+                "SELECT id, amount_cents, reason, created_at, created_by "
+                "FROM revenue_adjustments ORDER BY id DESC LIMIT 200"
+            ).fetchall()
             payment_rows = conn.execute(
                 "SELECT p.id, p.user_id, u.username, p.amount_cents, p.asset, "
                 "p.network, p.status, p.source, p.revenue_included, "
@@ -3095,17 +3118,20 @@ class Handler(BaseHTTPRequestHandler):
             "confirmed": len(confirmed),
             "failed": len([p for p in payments if p["status"] == "failed"]),
             "cancelled": len([p for p in payments if p["status"] == "cancelled"]),
-            "revenue": dollars(sum(
-                int(round(p["amount"] * 100))
-                for p in payments
-                if p["status"] == "confirmed" and p.get("revenue_included", 1)
-            )),
+            "revenue": dollars(
+                sum(int(round(p["amount"] * 100)) for p in payments
+                    if p["status"] == "confirmed" and p.get("revenue_included", 1))
+                + sum(int(row["amount_cents"]) for row in adjustment_rows)
+            ),
         }
 
         return self._json(200, {
             "stats": stats,
             "users": users,
             "payments": payments,
+            "revenue_adjustments": [
+                dict(row, amount=dollars(row["amount_cents"])) for row in adjustment_rows
+            ],
             "cheap_orders": cheap_orders,
             "expensive_orders": expensive_orders,
             "legitimate_orders": legitimate_orders,
@@ -3191,6 +3217,44 @@ class Handler(BaseHTTPRequestHandler):
             "balance": dollars(updated["balance_cents"]),
             "payment_id": manual_payment_id,
             "revenue_included": False,
+        })
+
+    def api_admin_revenue_adjustment(self, payload):
+        """Add an audited revenue-only adjustment; never touch customer wallets."""
+        admin = self._require_admin()
+        if admin is None:
+            return self._json(403, {"error": "Admins only."})
+        if admin_throttle.hit(admin["id"]):
+            return self._error(429, "Slow down for a moment.")
+        if not isinstance(payload, dict):
+            return self._error(400, "Invalid request.")
+
+        cents, problem = parse_cents(payload.get("amount"), low=1, high=1000000000)
+        if problem:
+            return self._error(400, problem)
+        reason = str(payload.get("reason") or "").strip()
+        if not reason:
+            return self._error(400, "Enter a reason for this revenue adjustment.")
+        if len(reason) > 180:
+            return self._error(400, "Reason must be 180 characters or fewer.")
+
+        now = int(time.time())
+        with db(write=True) as conn:
+            result = conn.execute(
+                "INSERT INTO revenue_adjustments "
+                "(amount_cents, reason, created_at, created_by) VALUES (?, ?, ?, ?)",
+                (cents, reason, now, admin["id"]),
+            )
+            adjustment_id = result.lastrowid
+            audit(
+                conn, "revenue.manual_adjustment", actor=admin,
+                target=adjustment_id,
+                detail=f"Added {dollars(cents):.2f} USD to revenue; {reason}",
+                ip=self.client_address[0],
+            )
+        return self._json(200, {
+            "ok": True, "id": adjustment_id, "amount": dollars(cents),
+            "message": "Revenue adjusted. Customer wallets were not changed.",
         })
 
     def api_admin_payment_revenue(self, payload):
