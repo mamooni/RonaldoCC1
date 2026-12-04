@@ -3217,9 +3217,9 @@ class Handler(BaseHTTPRequestHandler):
         now = int(time.time())
         with db(write=True) as conn:
             updated = conn.execute(
-                "UPDATE payments SET revenue_included = ?, decided_at = ?, decided_by = ? "
+                "UPDATE payments SET revenue_included = ? "
                 "WHERE id = ? AND source = 'manual' AND status = 'confirmed'",
-                (1 if include else 0, now, admin["id"], payment_id),
+                (1 if include else 0, payment_id),
             )
             if updated.rowcount != 1:
                 row = conn.execute(
