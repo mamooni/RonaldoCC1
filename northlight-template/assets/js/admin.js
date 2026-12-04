@@ -244,7 +244,17 @@
       var tr = document.createElement("tr");
       tr.appendChild(cell("#" + payment.id, "atable__mono"));
       tr.appendChild(cell(payment.username));
-      tr.appendChild(cell(money(payment.amount) + " " + payment.asset + " . " + payment.network,"atable__mono"));
+      tr.appendChild(cell(
+        money(payment.amount) + (payment.source === "manual" ? " USD" : " " + payment.asset + " · " + payment.network),
+        "atable__mono"
+      ));
+
+      var typeCell = document.createElement("td");
+      typeCell.appendChild(chip(
+        payment.source === "manual" ? "Manual credit" : "Deposit",
+        payment.source === "manual" ? "muted" : "wait"
+      ));
+      tr.appendChild(typeCell);
       tr.appendChild(cell(stamp(payment.created_at), "atable__when"));
 
       var status = document.createElement("td");
@@ -260,15 +270,29 @@
         failed: "no",
         cancelled: "muted"
       };
-      status.appendChild(
-        chip(
-          statusLabels[payment.status] || payment.status,
-          statusStyles[payment.status] || "muted"
-        )
-      );
+      status.appendChild(chip(
+        statusLabels[payment.status] || payment.status,
+        statusStyles[payment.status] || "muted"
+      ));
       tr.appendChild(status);
-
       tr.appendChild(cell(stamp(payment.decided_at), "atable__when"));
+
+      var revenueCell = document.createElement("td");
+      if (payment.source === "manual") {
+        var revenueButton = document.createElement("button");
+        revenueButton.className = payment.revenue_included ? "abtn abtn--ok" : "abtn";
+        revenueButton.type = "button";
+        revenueButton.setAttribute("data-payment-revenue", payment.id);
+        revenueButton.setAttribute("data-include", payment.revenue_included ? "false" : "true");
+        revenueButton.textContent = payment.revenue_included ? "Included" : "Add to revenue";
+        revenueCell.appendChild(revenueButton);
+      } else {
+        revenueCell.appendChild(chip(
+          payment.status === "confirmed" ? "Included" : "—",
+          payment.status === "confirmed" ? "ok" : "muted"
+        ));
+      }
+      tr.appendChild(revenueCell);
 
       var actionCell = document.createElement("td");
       actionCell.className = "atable__actions";
@@ -544,6 +568,40 @@
   }
 
   ui.historyBody.addEventListener("click", function (event) {
+    var revenueButton = event.target.closest("[data-payment-revenue]");
+    if (revenueButton) {
+      var paymentId = Number(revenueButton.getAttribute("data-payment-revenue"));
+      var include = revenueButton.getAttribute("data-include") === "true";
+      revenueButton.disabled = true;
+      revenueButton.textContent = "Updating…";
+      fetch("api/admin/payment/revenue", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: paymentId, include: include })
+      })
+        .then(function (response) {
+          return response.json().catch(function () { return {}; }).then(function (body) {
+            return { ok: response.ok, body: body };
+          });
+        })
+        .then(function (result) {
+          if (!result.ok) throw new Error(result.body.error || "Could not update revenue.");
+          note(
+            include ? "Manual credit #" + paymentId + " added to revenue." :
+              "Manual credit #" + paymentId + " excluded from revenue. Wallet unchanged.",
+            "ok"
+          );
+          return load();
+        })
+        .catch(function (error) {
+          note(error.message || "Could not update revenue.", "warn");
+          revenueButton.disabled = false;
+          revenueButton.textContent = include ? "Add to revenue" : "Included";
+        });
+      return;
+    }
+
     var button = event.target.closest("[data-delete-payment]");
     if (!button) return;
     var id = button.getAttribute("data-delete-payment");
@@ -638,7 +696,8 @@
               "$" + Number(result.body.credited).toFixed(2) +
               " credited to " + result.body.username +
               ". New wallet balance: $" +
-              Number(result.body.balance).toFixed(2) + ".";
+              Number(result.body.balance).toFixed(2) +
+              ". Recorded in payment history as a manual credit; excluded from revenue until you add it.";
           }
 
           ui.manualCreditAmount.value = "";
