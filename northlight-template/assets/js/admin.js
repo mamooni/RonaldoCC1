@@ -248,10 +248,22 @@
       tr.appendChild(cell(stamp(payment.created_at), "atable__when"));
 
       var status = document.createElement("td");
+      var statusLabels = {
+        awaiting_payment: "Awaiting payment",
+        confirmed: "Confirmed",
+        failed: "Failed",
+        cancelled: "Cancelled"
+      };
+      var statusStyles = {
+        awaiting_payment: "wait",
+        confirmed: "ok",
+        failed: "no",
+        cancelled: "muted"
+      };
       status.appendChild(
         chip(
-          payment.status === "confirmed" ? "Confirmed" : "Failed",
-          payment.status === "confirmed" ? "ok" : "no"
+          statusLabels[payment.status] || payment.status,
+          statusStyles[payment.status] || "muted"
         )
       );
       tr.appendChild(status);
