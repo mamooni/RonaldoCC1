@@ -585,6 +585,8 @@ CREATE TABLE IF NOT EXISTS payments (
     asset        TEXT    NOT NULL DEFAULT 'USDT',
     network      TEXT    NOT NULL DEFAULT 'TRC-20',
     status       TEXT    NOT NULL DEFAULT 'pending',   -- pending | confirmed | failed
+    source       TEXT    NOT NULL DEFAULT 'deposit',
+    revenue_included INTEGER NOT NULL DEFAULT 1,
     request_id   TEXT,                                 -- client key: makes retries safe
     created_at   INTEGER NOT NULL,
     decided_at   INTEGER,
@@ -968,12 +970,18 @@ def _migrate(conn):
     Older databases stored money as REAL. They are rebuilt once with the
     amounts converted to whole cents; the ids and every row survive.
     """
-    if DB_KIND != "mysql" and _has_table(conn, "payments") and "request_id" not in _table_columns(conn, "payments"):
-        conn.execute("ALTER TABLE payments ADD COLUMN request_id TEXT")
-        conn.execute(
-            "CREATE UNIQUE INDEX IF NOT EXISTS payments_request "
-            "ON payments(user_id, request_id) WHERE request_id IS NOT NULL"
-        )
+    if DB_KIND != "mysql" and _has_table(conn, "payments"):
+        payment_cols = _table_columns(conn, "payments")
+        if "request_id" not in payment_cols:
+            conn.execute("ALTER TABLE payments ADD COLUMN request_id TEXT")
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS payments_request "
+                "ON payments(user_id, request_id) WHERE request_id IS NOT NULL"
+            )
+        if "source" not in payment_cols:
+            conn.execute("ALTER TABLE payments ADD COLUMN source TEXT NOT NULL DEFAULT 'deposit'")
+        if "revenue_included" not in payment_cols:
+            conn.execute("ALTER TABLE payments ADD COLUMN revenue_included INTEGER NOT NULL DEFAULT 1")
 
     cols = _table_columns(conn, "users")
     if "role" not in cols:
@@ -1303,6 +1311,13 @@ def init_mysql():
                 + MYSQL["database"]
                 + "` (phpMyAdmin → Import) and start again."
             )
+        # Additive payment-history fields for manual credits and revenue control.
+        payment_cols = _table_columns(conn, "payments")
+        if "source" not in payment_cols:
+            conn.execute("ALTER TABLE payments ADD COLUMN source VARCHAR(20) NOT NULL DEFAULT 'deposit'")
+        if "revenue_included" not in payment_cols:
+            conn.execute("ALTER TABLE payments ADD COLUMN revenue_included TINYINT(1) NOT NULL DEFAULT 1")
+
         # MySQL/TiDB deployments need an explicit additive migration too.
         product_cols = _table_columns(conn, "expensive_products")
         if "product_id" not in product_cols:
@@ -2031,6 +2046,7 @@ POST_ROUTES = {
     "/api/admin/payment": "api_admin_payment",
     "/api/admin/payment/delete": "api_admin_delete_payment",
     "/api/admin/credit": "api_admin_credit",
+    "/api/admin/payment/revenue": "api_admin_payment_revenue",
     "/api/admin/expensive-products": "api_admin_expensive_products",
     "/api/admin/expensive-products/import-draft": "api_admin_import_expensive_draft",
     "/api/admin/expensive-products/drafts/repair-order": "api_admin_repair_expensive_draft_order",
@@ -2914,7 +2930,8 @@ class Handler(BaseHTTPRequestHandler):
             ).fetchall()
             payment_rows = conn.execute(
                 "SELECT p.id, p.user_id, u.username, p.amount_cents, p.asset, "
-                "p.network, p.status, p.created_at, p.decided_at, p.decided_by "
+                "p.network, p.status, p.source, p.revenue_included, "
+                "p.created_at, p.decided_at, p.decided_by "
                 "FROM payments p JOIN users u ON u.id = p.user_id "
                 "ORDER BY p.id DESC"
             ).fetchall()
@@ -3042,9 +3059,11 @@ class Handler(BaseHTTPRequestHandler):
             payment["amount"] = dollars(payment.pop("amount_cents"))
             payments.append(payment)
 
-        # per-user payment tallies
+        # Manual wallet credits are ledger entries, not customer-initiated deposits.
         per_user = {}
         for pay in payments:
+            if pay.get("source") == "manual":
+                continue
             tally = per_user.setdefault(
                 pay["user_id"],
                 {
@@ -3062,7 +3081,11 @@ class Handler(BaseHTTPRequestHandler):
             )
             user["paid"] = user["payments"]["confirmed"] > 0
 
-        confirmed = [pay for pay in payments if pay["status"] == "confirmed"]
+        confirmed = [
+            pay for pay in payments
+            if pay["status"] == "confirmed"
+            and pay.get("source") != "manual"
+        ]
         stats = {
             "users": len([u for u in users if u["role"] != "admin"]),
             "admins": len([u for u in users if u["role"] == "admin"]),
@@ -3072,7 +3095,11 @@ class Handler(BaseHTTPRequestHandler):
             "confirmed": len(confirmed),
             "failed": len([p for p in payments if p["status"] == "failed"]),
             "cancelled": len([p for p in payments if p["status"] == "cancelled"]),
-            "revenue": dollars(sum(int(round(p["amount"] * 100)) for p in confirmed)),
+            "revenue": dollars(sum(
+                int(round(p["amount"] * 100))
+                for p in payments
+                if p["status"] == "confirmed" and p.get("revenue_included", 1)
+            )),
         }
 
         return self._json(200, {
@@ -3128,6 +3155,17 @@ class Handler(BaseHTTPRequestHandler):
             if credited.rowcount != 1:
                 return self._json(409, {"error": "The customer wallet could not be updated."})
 
+            # Record the manual credit in the same transaction as the wallet update.
+            # It is excluded from revenue until the admin explicitly includes it.
+            payment_insert = conn.execute(
+                "INSERT INTO payments "
+                "(user_id, amount_cents, asset, network, status, source, revenue_included, "
+                "created_at, decided_at, decided_by) "
+                "VALUES (?, ?, 'MANUAL', 'ADMIN', 'confirmed', 'manual', 0, ?, ?, ?)",
+                (user_id, cents, now, now, admin["id"]),
+            )
+            manual_payment_id = payment_insert.lastrowid
+
             updated = conn.execute(
                 "SELECT balance_cents FROM users WHERE id = ?",
                 (user_id,),
@@ -3151,6 +3189,59 @@ class Handler(BaseHTTPRequestHandler):
             "username": customer["username"],
             "credited": dollars(cents),
             "balance": dollars(updated["balance_cents"]),
+            "payment_id": manual_payment_id,
+            "revenue_included": False,
+        })
+
+    def api_admin_payment_revenue(self, payload):
+        """Include or exclude an admin-created manual credit from revenue."""
+        admin = self._require_admin()
+        if admin is None:
+            return self._json(403, {"error": "Admins only."})
+        if admin_throttle.hit(admin["id"]):
+            return self._error(429, "Slow down for a moment.")
+        if not isinstance(payload, dict):
+            return self._error(400, "Invalid request.")
+
+        try:
+            payment_id = int(payload.get("id"))
+            if payment_id < 1:
+                raise ValueError
+        except (TypeError, ValueError):
+            return self._error(400, "A valid payment ID is required.")
+
+        include = payload.get("include")
+        if not isinstance(include, bool):
+            return self._error(400, "Choose whether to include this credit in revenue.")
+
+        now = int(time.time())
+        with db(write=True) as conn:
+            updated = conn.execute(
+                "UPDATE payments SET revenue_included = ?, decided_at = ?, decided_by = ? "
+                "WHERE id = ? AND source = 'manual' AND status = 'confirmed'",
+                (1 if include else 0, now, admin["id"], payment_id),
+            )
+            if updated.rowcount != 1:
+                row = conn.execute(
+                    "SELECT source, status FROM payments WHERE id = ?", (payment_id,)
+                ).fetchone()
+                if row is None:
+                    return self._error(404, "Payment not found.")
+                return self._error(409, "Only confirmed manual credits can be changed.")
+
+            audit(
+                conn,
+                "payment.manual_revenue",
+                actor=admin,
+                target=payment_id,
+                detail=("Included manual credit in revenue." if include
+                        else "Excluded manual credit from revenue."),
+                ip=self.client_address[0],
+            )
+
+        return self._json(200, {
+            "ok": True, "id": payment_id, "revenue_included": include,
+            "message": "Manual credit revenue setting updated. Wallet unchanged.",
         })
 
     def api_admin_delete_payment(self, payload):
