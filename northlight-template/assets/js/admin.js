@@ -31,6 +31,13 @@
     pendingEmpty: document.getElementById("pendingEmpty"),
     historyBody: document.getElementById("historyBody"),
     historyEmpty: document.getElementById("historyEmpty"),
+    revenueAdjustmentForm: document.getElementById("revenueAdjustmentForm"),
+    revenueAdjustmentAmount: document.getElementById("revenueAdjustmentAmount"),
+    revenueAdjustmentReason: document.getElementById("revenueAdjustmentReason"),
+    revenueAdjustmentSubmit: document.getElementById("revenueAdjustmentSubmit"),
+    revenueAdjustmentMessage: document.getElementById("revenueAdjustmentMessage"),
+    revenueAdjustmentsBody: document.getElementById("revenueAdjustmentsBody"),
+    revenueAdjustmentsEmpty: document.getElementById("revenueAdjustmentsEmpty"),
     usersBody: document.getElementById("usersBody"),
     cheapOrdersBody: document.getElementById("cheapOrdersBody"),
     cheapOrdersEmpty: document.getElementById("cheapOrdersEmpty"),
@@ -463,6 +470,20 @@
     });
   }
 
+  function renderRevenueAdjustments(items) {
+    if (!ui.revenueAdjustmentsBody) return;
+    ui.revenueAdjustmentsBody.innerHTML = "";
+    if (ui.revenueAdjustmentsEmpty) ui.revenueAdjustmentsEmpty.hidden = items.length > 0;
+    items.forEach(function (item) {
+      var tr = document.createElement("tr");
+      tr.appendChild(cell("#" + item.id, "atable__mono"));
+      tr.appendChild(cell(money(item.amount), "atable__mono"));
+      tr.appendChild(cell(item.reason || "Manual adjustment"));
+      tr.appendChild(cell(stamp(item.created_at), "atable__when"));
+      ui.revenueAdjustmentsBody.appendChild(tr);
+    });
+  }
+
   function render(data) {
     var stats = data.stats || {};
 
@@ -474,6 +495,7 @@
 
     renderPending(data.payments || []);
     renderHistory(data.payments || []);
+    renderRevenueAdjustments(data.revenue_adjustments || []);
     renderUsers(data.users || []);
     renderCheapOrders(data.cheap_orders || []);
     renderExpensiveOrders(data.expensive_orders || []);
@@ -565,6 +587,38 @@
         button.disabled = false;
         button.textContent = label;
       });
+  }
+
+  if (ui.revenueAdjustmentForm) {
+    ui.revenueAdjustmentForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var amount = String(ui.revenueAdjustmentAmount.value || "").trim();
+      var reason = String(ui.revenueAdjustmentReason.value || "").trim();
+      if (!amount || !reason) return;
+      if (!window.confirm("Add $" + Number(amount).toFixed(2) + " to reported revenue only? No customer wallet will change.")) return;
+      ui.revenueAdjustmentSubmit.disabled = true;
+      ui.revenueAdjustmentSubmit.textContent = "Adding…";
+      fetch("api/admin/revenue-adjustment", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amount: amount, reason: reason })
+      }).then(function (response) {
+        return response.json().catch(function () { return {}; }).then(function (body) {
+          return { ok: response.ok, body: body };
+        });
+      }).then(function (result) {
+        if (!result.ok) throw new Error(result.body.error || "Could not adjust revenue.");
+        if (ui.revenueAdjustmentMessage) {
+          ui.revenueAdjustmentMessage.textContent = "$" + Number(result.body.amount).toFixed(2) + " added to revenue. Customer wallets unchanged.";
+        }
+        return load();
+      }).catch(function (error) {
+        if (ui.revenueAdjustmentMessage) ui.revenueAdjustmentMessage.textContent = error.message || "Could not reach the server.";
+      }).then(function () {
+        ui.revenueAdjustmentSubmit.disabled = false;
+        ui.revenueAdjustmentSubmit.textContent = "Add to revenue";
+      });
+    });
   }
 
   ui.historyBody.addEventListener("click", function (event) {
