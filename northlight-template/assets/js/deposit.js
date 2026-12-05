@@ -639,6 +639,14 @@
     }
 
     if (draft.quoteExpiresAt * 1000 <= Date.now()) {
+      if (!draft.isResume) {
+        paymentFailed(
+          "This quote has already expired. Go back and create a new quote. Do not send using an expired quote.",
+          true
+        );
+        return;
+      }
+
       ui.dCrypto.textContent = coinText(payment.crypto_amount, draft.key);
       ui.dCredit.textContent =
         "This quote has expired. Do NOT send crypto now. If you already sent the displayed amount before it expired, you can still report that payment for admin verification. Otherwise cancel this deposit and create a fresh one.";
