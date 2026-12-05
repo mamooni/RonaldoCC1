@@ -98,6 +98,7 @@
 
   var ui = {
     openCreate: $("openCreate"),
+    resumeDeposit: null,
     createDialog: $("createDialog"),
     detailsDialog: $("detailsDialog"),
 
@@ -130,6 +131,8 @@
 
     balances: document.querySelectorAll(".js-balance")
   };
+
+  var ACTIVE_DRAFT_KEY = "nl_active_deposit_v1";
 
   var state = {
     currencyKey: "btc",
@@ -431,7 +434,46 @@
     ui.backToCreate.disabled = !!isBusy;
   }
 
+  function saveActiveDraft() {
+    if (!state.draft || !state.draft.requestId) return;
+    try {
+      window.sessionStorage.setItem(ACTIVE_DRAFT_KEY, JSON.stringify({
+        amount: state.draft.amount,
+        key: state.draft.key,
+        requestId: state.draft.requestId
+      }));
+    } catch (error) {}
+    updateResumeButton();
+  }
+
+  function clearActiveDraft() {
+    try { window.sessionStorage.removeItem(ACTIVE_DRAFT_KEY); } catch (error) {}
+    updateResumeButton();
+  }
+
+  function savedDraftInfo() {
+    try {
+      var saved = JSON.parse(window.sessionStorage.getItem(ACTIVE_DRAFT_KEY) || "null");
+      if (!saved || !CURRENCIES[saved.key] || !Number.isFinite(Number(saved.amount)) || !saved.requestId) return null;
+      return saved;
+    } catch (error) { return null; }
+  }
+
+  function updateResumeButton() {
+    if (!ui.resumeDeposit) return;
+    ui.resumeDeposit.hidden = !savedDraftInfo() || ui.detailsDialog.open;
+  }
+
+  function resumeActiveDraft() {
+    var saved = savedDraftInfo();
+    if (!saved) return;
+    state.currencyKey = saved.key;
+    selectCurrency(saved.key);
+    openDetails(Number(saved.amount), saved.requestId);
+  }
+
   function resetDraft() {
+    clearActiveDraft();
     state.draft = null;
     state.sent = false;
     state.quote = null;
@@ -497,7 +539,7 @@
      6. OPEN DEPOSIT DETAILS AND CREATE SERVER QUOTE
      ------------------------------------------------------------------------ */
 
-  function openDetails(amount) {
+  function openDetails(amount, existingRequestId) {
     var c = currency();
     var key = state.currencyKey;
 
@@ -505,7 +547,7 @@
       amount: amount,
       credited: amount,
       key: key,
-      requestId: requestKey(),
+      requestId: existingRequestId || requestKey(),
       paymentId: null,
       quoteExpiresAt: null
     };
@@ -514,6 +556,7 @@
     state.sent = false;
     state.quote = null;
     state.quoteLoading = true;
+    saveActiveDraft();
 
     ui.dCrypto.textContent = "Getting live quote…";
     ui.dDate.textContent = dateTime(new Date());
@@ -635,12 +678,19 @@
               return;
             }
 
+            if (payment.status && payment.status !== "awaiting_payment") {
+              clearActiveDraft();
+              paymentFailed("This deposit is no longer awaiting payment. Check your deposit history for its current status.", true);
+              return;
+            }
+
             state.quoteLoading = false;
             state.quote = payment;
 
             draft.paymentId = payment.id;
             draft.quoteExpiresAt =
               Number(payment.quote_expires_at);
+            saveActiveDraft();
 
             if (
               !Number.isFinite(draft.quoteExpiresAt) ||
@@ -1224,7 +1274,11 @@ function addHistoryRow(entry) {
             ui.detailsDialog.close();
           }
 
-          resetDraft();
+          // Closing the dialog is not cancellation. Keep the server payment ID
+          // and request ID so the same quote can be resumed safely.
+          saveActiveDraft();
+          updateResumeButton();
+          announce("Your deposit is still active. Use Resume deposit to reopen the same payment; choose Cancel deposit only if you have not sent crypto.");
 
           ui.dCredit.textContent = "";
           ui.amount.value = "";
@@ -1287,11 +1341,30 @@ function addHistoryRow(entry) {
 
     bindEvents();
 
+    var resumeButton = document.createElement("button");
+    resumeButton.type = "button";
+    resumeButton.className = "btn btn--ghost";
+    resumeButton.textContent = "Resume deposit";
+    resumeButton.hidden = true;
+    resumeButton.style.marginTop = "12px";
+    resumeButton.addEventListener("click", resumeActiveDraft);
+    if (ui.openCreate.parentNode) {
+      ui.openCreate.parentNode.insertBefore(resumeButton, ui.openCreate.nextSibling);
+    }
+    ui.resumeDeposit = resumeButton;
+
     selectCurrency(state.currencyKey);
 
     closeList();
 
     loadHistory();
+
+    if (savedDraftInfo()) {
+      updateResumeButton();
+      // Re-submit the same idempotency key. The server returns the original
+      // quote/payment record instead of creating a duplicate deposit.
+      resumeActiveDraft();
+    }
   }
 
   bootstrap();
