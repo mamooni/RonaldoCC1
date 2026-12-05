@@ -4189,7 +4189,9 @@ class Handler(BaseHTTPRequestHandler):
 
         with db() as conn:
             rows = conn.execute(
-                "SELECT id, amount_cents, asset, network, status, created_at, decided_at "
+                "SELECT id, amount_cents, asset, network, status, created_at, decided_at, "
+                "request_id, quoted_rate, crypto_amount, quote_expires_at, "
+                "network_fee_cents, send_amount_cents "
                 "FROM payments WHERE user_id = ? ORDER BY id DESC LIMIT 25",
                 (user["id"],),
             ).fetchall()
@@ -4206,6 +4208,12 @@ class Handler(BaseHTTPRequestHandler):
                         "status": row["status"],
                         "created_at": row["created_at"],
                         "decided_at": row["decided_at"],
+                        "request_id": row["request_id"],
+                        "quoted_rate": str(row["quoted_rate"]) if row["quoted_rate"] is not None else None,
+                        "crypto_amount": str(row["crypto_amount"]) if row["crypto_amount"] is not None else None,
+                        "quote_expires_at": row["quote_expires_at"],
+                        "network_fee": dollars(row["network_fee_cents"] or 0),
+                        "send_amount": dollars(row["send_amount_cents"] or 0),
                     }
                     for row in rows
                 ]
