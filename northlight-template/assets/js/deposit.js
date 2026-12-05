@@ -548,6 +548,7 @@
       credited: amount,
       key: key,
       requestId: existingRequestId || requestKey(),
+      isResume: !!existingRequestId,
       paymentId: null,
       quoteExpiresAt: null
     };
@@ -707,6 +708,19 @@
             if (
               draft.quoteExpiresAt * 1000 <= Date.now()
             ) {
+              if (draft.isResume) {
+                // An expired quote must never be used for a new transfer,
+                // but a customer may already have sent it before closing.
+                ui.dCredit.textContent =
+                  "This quote has expired. Do NOT send crypto now. If you already sent the displayed amount before it expired, you can still report that payment for admin verification. Otherwise cancel this deposit and create a fresh one.";
+                ui.dCredit.classList.add("is-error");
+                ui.paymentDone.disabled = false;
+                ui.paymentDone.textContent = "I've already sent the payment";
+                ui.cancelDeposit.disabled = false;
+                ui.backToCreate.disabled = false;
+                return;
+              }
+
               paymentFailed(
                 "This quote has already expired. Go back and create a new quote. Do not send using an expired quote.",
                 true
