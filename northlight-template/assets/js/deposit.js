@@ -539,7 +539,7 @@
      6. OPEN DEPOSIT DETAILS AND CREATE SERVER QUOTE
      ------------------------------------------------------------------------ */
 
-  function openDetails(amount, existingRequestId) {
+  function openDetails(amount, existingRequestId, existingPayment) {
     var c = currency();
     var key = state.currencyKey;
 
@@ -547,10 +547,12 @@
       amount: amount,
       credited: amount,
       key: key,
-      requestId: existingRequestId || requestKey(),
-      isResume: !!existingRequestId,
-      paymentId: null,
-      quoteExpiresAt: null
+      requestId: existingPayment
+        ? (existingPayment.request_id || existingRequestId || null)
+        : (existingRequestId || requestKey()),
+      isResume: !!existingPayment || !!existingRequestId,
+      paymentId: existingPayment ? existingPayment.id : null,
+      quoteExpiresAt: existingPayment ? Number(existingPayment.quote_expires_at) : null
     };
 
     state.draft = draft;
@@ -606,7 +608,88 @@
     ui.createDialog.close();
     ui.detailsDialog.showModal();
 
-    createQuote(draft, c);
+    if (existingPayment) {
+      renderPaymentQuote(draft, c, existingPayment);
+    } else {
+      createQuote(draft, c);
+    }
+  }
+
+  function renderPaymentQuote(draft, c, payment) {
+    if (payment.status && payment.status !== "awaiting_payment") {
+      clearActiveDraft();
+      if (payment.status === "pending") {
+        closeFlow();
+        announce("This deposit has already been reported and is awaiting admin verification.");
+      } else {
+        paymentFailed("This deposit is no longer awaiting payment. Check your deposit history for its current status.", true);
+      }
+      return;
+    }
+
+    state.quoteLoading = false;
+    state.quote = payment;
+    draft.paymentId = payment.id;
+    draft.quoteExpiresAt = Number(payment.quote_expires_at);
+    saveActiveDraft();
+
+    if (!Number.isFinite(draft.quoteExpiresAt) || draft.quoteExpiresAt <= 0) {
+      paymentFailed("The server returned an invalid quote expiry. Do not send payment.", true);
+      return;
+    }
+
+    if (draft.quoteExpiresAt * 1000 <= Date.now()) {
+      ui.dCrypto.textContent = coinText(payment.crypto_amount, draft.key);
+      ui.dCredit.textContent =
+        "This quote has expired. Do NOT send crypto now. If you already sent the displayed amount before it expired, you can still report that payment for admin verification. Otherwise cancel this deposit and create a fresh one.";
+      ui.dCredit.classList.add("is-error");
+      ui.paymentDone.disabled = false;
+      ui.paymentDone.textContent = "I've already sent the payment";
+      ui.cancelDeposit.disabled = false;
+      ui.backToCreate.disabled = false;
+      return;
+    }
+
+    ui.dCrypto.textContent = coinText(payment.crypto_amount, draft.key);
+    ui.dDate.textContent = dateTime(
+      payment.created_at ? parseServerDate(payment.created_at) : new Date()
+    );
+    ui.dCredit.textContent =
+      "Wallet credit: " + money(payment.amount) +
+      ". Network fee: " + money(payment.network_fee) +
+      ". Total send value: " + money(payment.send_amount) +
+      ". Quote expires: " + dateTime(new Date(draft.quoteExpiresAt * 1000)) + ".";
+
+    ui.paymentDone.disabled = false;
+    ui.cancelDeposit.disabled = false;
+    ui.paymentDone.textContent = "I've sent the payment";
+    ui.backToCreate.disabled = false;
+  }
+
+  function resumeHistoryPayment(payment) {
+    var key = Object.keys(CURRENCIES).find(function (candidate) {
+      return CURRENCIES[candidate].code === payment.asset &&
+        CURRENCIES[candidate].network === payment.network;
+    });
+
+    if (!key || payment.status !== "awaiting_payment") {
+      announce("This deposit cannot be resumed. Check its current status in your history.");
+      return;
+    }
+
+    if (
+      payment.crypto_amount == null ||
+      payment.quote_expires_at == null ||
+      payment.network_fee == null ||
+      payment.send_amount == null
+    ) {
+      announce("The original payment details are incomplete. Contact support before sending any crypto.");
+      return;
+    }
+
+    state.currencyKey = key;
+    selectCurrency(key);
+    openDetails(Number(payment.amount), payment.request_id || null, payment);
   }
 
   function createQuote(draft, c) {
@@ -679,82 +762,7 @@
               return;
             }
 
-            if (payment.status && payment.status !== "awaiting_payment") {
-              clearActiveDraft();
-              paymentFailed("This deposit is no longer awaiting payment. Check your deposit history for its current status.", true);
-              return;
-            }
-
-            state.quoteLoading = false;
-            state.quote = payment;
-
-            draft.paymentId = payment.id;
-            draft.quoteExpiresAt =
-              Number(payment.quote_expires_at);
-            saveActiveDraft();
-
-            if (
-              !Number.isFinite(draft.quoteExpiresAt) ||
-              draft.quoteExpiresAt <= 0
-            ) {
-              paymentFailed(
-                "The server returned an invalid quote expiry. Do not send payment.",
-                true
-              );
-
-              return;
-            }
-
-            if (
-              draft.quoteExpiresAt * 1000 <= Date.now()
-            ) {
-              if (draft.isResume) {
-                // An expired quote must never be used for a new transfer,
-                // but a customer may already have sent it before closing.
-                ui.dCredit.textContent =
-                  "This quote has expired. Do NOT send crypto now. If you already sent the displayed amount before it expired, you can still report that payment for admin verification. Otherwise cancel this deposit and create a fresh one.";
-                ui.dCredit.classList.add("is-error");
-                ui.paymentDone.disabled = false;
-                ui.paymentDone.textContent = "I've already sent the payment";
-                ui.cancelDeposit.disabled = false;
-                ui.backToCreate.disabled = false;
-                return;
-              }
-
-              paymentFailed(
-                "This quote has already expired. Go back and create a new quote. Do not send using an expired quote.",
-                true
-              );
-
-              return;
-            }
-
-            ui.dCrypto.textContent = coinText(
-              payment.crypto_amount,
-              draft.key
-            );
-
-            ui.dDate.textContent = dateTime(new Date());
-
-            ui.dCredit.textContent =
-              "Wallet credit: " +
-              money(payment.amount) +
-              ". Network fee: " +
-              money(payment.network_fee) +
-              ". Total send value: " +
-              money(payment.send_amount) +
-              ". Quote expires: " +
-              dateTime(
-                new Date(draft.quoteExpiresAt * 1000)
-              ) +
-              ".";
-
-            ui.paymentDone.disabled = false;
-            ui.cancelDeposit.disabled = false;
-            ui.paymentDone.textContent =
-              "I've sent the payment";
-
-            ui.backToCreate.disabled = false;
+            renderPaymentQuote(draft, c, payment);
           });
       })
       .catch(function () {
@@ -964,6 +972,18 @@ function addHistoryRow(entry) {
 
   statusCell.appendChild(badge);
 
+  if (entry.status === "awaiting_payment" && entry.payment) {
+    var resumeButton = document.createElement("button");
+    resumeButton.type = "button";
+    resumeButton.className = "btn btn--ghost";
+    resumeButton.textContent = "Resume deposit";
+    resumeButton.style.marginTop = "8px";
+    resumeButton.addEventListener("click", function () {
+      resumeHistoryPayment(entry.payment);
+    });
+    statusCell.appendChild(resumeButton);
+  }
+
   if (entry.status === "failed") {
     var supportBox = document.createElement("div");
     supportBox.className = "telegram-support";
@@ -1064,7 +1084,8 @@ function addHistoryRow(entry) {
               " · " +
               (payment.network || ""),
             amount: payment.amount,
-            status: payment.status
+            status: payment.status,
+            payment: payment
           });
         });
       })
