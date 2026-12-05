@@ -29,7 +29,14 @@ function setupCountryAutocomplete(){
   {input:market,menu:byId("marketCountryMenu"),format:([name,countryCode])=>name,match:([name,codeValue],q)=>normalizeCountry(name).includes(normalizeCountry(q))||codeValue.toLowerCase().includes(normalizeCountry(q))},
   {input:code,menu:byId("countryCodeMenu"),format:([name,countryCode])=>countryCode+" — "+name,match:([name,codeValue],q)=>codeValue.toLowerCase().includes(normalizeCountry(q))||normalizeCountry(name).includes(normalizeCountry(q))}
  ];
- function closeMenus(except){configs.forEach(c=>{if(c!==except){c.menu.classList.remove("open");c.input.setAttribute("aria-expanded","false");}});}
+ // Older admin markup may not include the suggestion-menu elements. Keep the
+ // country/state fields usable without allowing missing menus to abort startup.
+ if(configs.some(config=>!config.input||!config.menu)){
+  market.addEventListener("change",()=>{const match=countryEntries.find(([name])=>normalizeCountry(name)===normalizeCountry(market.value));code.value=match?match[1]:"";updateStateOptions();});
+  code.addEventListener("change",()=>{const name=countryNameFor(code.value);if(name){market.value=name;code.value=countryCodeFor(name);updateStateOptions();}});
+  return;
+ }
+ function closeMenus(except){configs.forEach(c=>{if(c.menu&&c!==except){c.menu.classList.remove("open");c.input.setAttribute("aria-expanded","false");}});}
  function renderOptions(config){
   const query=config.input.value.trim();
   const matches=countryEntries.filter(entry=>!query||config.match(entry,query));
