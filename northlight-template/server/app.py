@@ -5674,7 +5674,7 @@ class Handler(BaseHTTPRequestHandler):
                 problem = "State or province does not match the selected Market."
             if not problem and clean["quality"] != "Very High":
                 problem = "Quality must be Very High."
-            if not problem and not re.fullmatch(r"(?:42|47|51|34|37)\d{4}", clean["product_code"]):
+            if not problem and not re.fullmatch(r"(?:42|47|51|34|37|41)\d{4}", clean["product_code"]):
                 problem = "ID must be six digits and begin with 42, 47, 51, 34, or 37."
             if not problem and not re.fullmatch(r"(?:0[1-9]|1[0-2])/\d{4}", clean["expiry"]):
                 problem = "Expiry must use MM/YYYY."
@@ -5756,7 +5756,7 @@ class Handler(BaseHTTPRequestHandler):
                     or row["quality"] != "Very High" or not row["product_code"] or not row["expiry"] or not row["state"]
                     or country_codes.get(market_key) != str(row["intended_country"]).upper()
                     or row["state"] not in self._legitimate_market_states().get(market_key, set())
-                    or not re.fullmatch(r"(?:42|47|51|34|37)\d{4}", str(row["product_code"]))
+                    or not re.fullmatch(r"(?:42|47|51|34|37|41)\d{4}", str(row["product_code"]))
                     or not re.fullmatch(r"(?:0[1-9]|1[0-2])/\d{4}", str(row["expiry"]))
                     or int(row["refund_period"]) not in (0, 3) or int(row["price_cents"]) < 0):
                     return self._error(409, "An imported row failed the publication checks. Nothing was published.")
@@ -5795,7 +5795,7 @@ class Handler(BaseHTTPRequestHandler):
                     or row["quality"] != "Very High" or not row["product_code"] or not row["expiry"] or not row["state"]
                     or country_codes.get(market_key) != str(row["intended_country"]).upper()
                     or row["state"] not in market_states.get(market_key, set())
-                    or not re.fullmatch(r"(?:42|47|51|34|37)\d{4}", str(row["product_code"]))
+                    or not re.fullmatch(r"(?:42|47|51|34|37|41)\d{4}", str(row["product_code"]))
                     or not re.fullmatch(r"(?:0[1-9]|1[0-2])/\d{4}", str(row["expiry"]))
                     or int(row["refund_period"]) not in (0, 3) or int(row["price_cents"]) < 0):
                     invalid_ids.append(int(row["id"]))
@@ -5850,7 +5850,7 @@ class Handler(BaseHTTPRequestHandler):
         if clean["state"] not in self._legitimate_market_states().get(market_key, set()):
             return self._error(400, "State or province does not match Market.")
         if clean["quality"] != "Very High": return self._error(400, "Quality must be Very High.")
-        if not re.fullmatch(r"(?:42|47|51|34|37|55|48)\d{4}", clean["product_code"]): return self._error(400, "ID must be six digits with an approved prefix.")
+        if not re.fullmatch(r"(?:42|47|51|34|37|55|48|41)\d{4}", clean["product_code"]): return self._error(400, "ID must be six digits with an approved prefix.")
         if not re.fullmatch(r"(?:0[1-9]|1[0-2])/\d{4}", clean["expiry"]): return self._error(400, "Expiry must use MM/YYYY.")
         try:
             refund = int(item.get("refund_period"))
