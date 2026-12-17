@@ -2478,39 +2478,60 @@ class Handler(BaseHTTPRequestHandler):
                     VISITOR_SESSIONS.pop(key, None)
             rows = [dict(item) for item in VISITOR_SESSIONS.values()]
 
-        rows.sort(key=lambda item: item.get("last_seen", 0), reverse=True)
-        active = []
-        recent = []
+        # Build a complete customer roster from the database, then overlay
+        # live sessions. A customer with no recent heartbeat is explicitly
+        # Offline; the username always comes from the users table.
+        sessions_by_user = {}
         for item in rows:
+            user_id = item.get("user_id")
+            if not user_id:
+                continue
             last_seen = int(item.get("last_seen") or 0)
-            last_interaction = int(item.get("last_interaction") or 0)
-            is_online = last_seen >= active_cutoff
-            status = (
-                "Active" if item.get("visible") and now - last_interaction <= 120
-                else "Idle" if item.get("visible") and is_online
-                else "Background" if is_online
-                else "Recently left"
-            )
-            safe_item = {
-                "username": item.get("username") or None,
-                "logged_in": bool(item.get("user_id")),
-                "page": item.get("page", "/"),
-                "title": item.get("title", "Home"),
-                "status": status,
-                "last_seen": last_seen,
-                "last_interaction": last_interaction,
-            }
-            if is_online:
-                active.append(safe_item)
-            if last_seen >= now - 60 * 60:
-                recent.append(safe_item)
+            if last_seen >= active_cutoff:
+                current = sessions_by_user.get(user_id)
+                if current is None or last_seen > current.get("last_seen", 0):
+                    sessions_by_user[user_id] = item
 
+        with db() as conn:
+            customer_rows = conn.execute(
+                "SELECT id, username FROM users WHERE role = 'user' ORDER BY username COLLATE NOCASE"
+            ).fetchall()
+
+        customers = []
+        for customer in customer_rows:
+            session = sessions_by_user.get(customer["id"])
+            if session:
+                last_seen = int(session.get("last_seen") or 0)
+                last_interaction = int(session.get("last_interaction") or 0)
+                status = (
+                    "Active" if session.get("visible") and now - last_interaction <= 120
+                    else "Idle" if session.get("visible")
+                    else "Background"
+                )
+                customers.append({
+                    "user_id": customer["id"],
+                    "username": customer["username"],
+                    "status": status,
+                    "page": session.get("page", "/"),
+                    "title": session.get("title", "Home"),
+                    "last_seen": last_seen,
+                })
+            else:
+                customers.append({
+                    "user_id": customer["id"],
+                    "username": customer["username"],
+                    "status": "Offline",
+                    "page": "—",
+                    "title": "—",
+                    "last_seen": 0,
+                })
+
+        online_count = sum(1 for item in customers if item["status"] != "Offline")
         return self._json(200, {
-            "active": active,
-            "recent": recent[:100],
-            "active_count": len(active),
-            "logged_in_count": sum(1 for item in active if item["logged_in"]),
-            "guest_count": sum(1 for item in active if not item["logged_in"]),
+            "customers": customers,
+            "customer_count": len(customers),
+            "online_count": online_count,
+            "offline_count": len(customers) - online_count,
             "updated_at": now,
         })
 
