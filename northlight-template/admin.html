@@ -698,6 +698,30 @@
       </section>
 
 
+      <section class="admin__block lp-admin-panel" id="liveVisitorsAdmin">
+        <h2 class="admin__section">Live visitors</h2>
+        <p class="admin__sub">Private admin view. Visitors are monitored silently; customers do not see this dashboard.</p>
+        <div class="live-visitors__stats" id="liveVisitorStats" aria-live="polite">
+          <strong>Loading visitor activity…</strong>
+        </div>
+        <div class="admin__scroll">
+          <table class="atable">
+            <thead><tr><th>Visitor</th><th>Current page</th><th>Activity</th><th>Last seen</th></tr></thead>
+            <tbody id="liveVisitorsBody"></tbody>
+          </table>
+        </div>
+        <p class="admin__empty" id="liveVisitorsEmpty" hidden>No active visitors right now.</p>
+        <h3 class="admin__section">Recent visitors (last hour)</h3>
+        <div class="admin__scroll">
+          <table class="atable">
+            <thead><tr><th>Visitor</th><th>Last page</th><th>Last status</th><th>Last seen</th></tr></thead>
+            <tbody id="recentVisitorsBody"></tbody>
+          </table>
+        </div>
+        <p class="admin__empty" id="recentVisitorsEmpty" hidden>No recent visitors yet.</p>
+        <p class="admin__sub" id="liveVisitorsUpdated">Updates automatically every 10 seconds.</p>
+      </section>
+
       <section class="admin__block lp-admin-panel" id="legitimateProductsAdmin">
         <h2 class="admin__section">Legitimate catalogue products</h2>
         <p class="admin__sub">Add and manage products for the separate legitimate catalogue from this admin page. These products remain separate from Expensive products.</p>
@@ -756,6 +780,7 @@
     <script src="assets/data/flags-data.js" defer></script>
     <script src="assets/js/countries.js" defer></script>
     <script src="assets/js/admin.js?v=20261204-4" defer></script>
+    <script src="assets/js/live-visitors-admin.js?v=20261217-1" defer></script>
     <script src="assets/js/expensive-products-admin.js?v=20261122-2" defer></script>
     <script src="assets/js/legitimate-admin.js?v=20261205-1" defer></script>
     <script src="assets/js/session.js" defer></script>
