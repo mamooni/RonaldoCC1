@@ -2087,6 +2087,7 @@ VISITOR_SESSIONS = {}
 VISITOR_SESSIONS_LOCK = threading.Lock()
 VISITOR_ACTIVE_TTL = 120
 VISITOR_RECENT_TTL = 24 * 60 * 60
+visitor_throttle = SlidingWindow(6, 60, "visitor-heartbeats")
 
 post_throttle = SlidingWindow(_limit("NL_POST_LIMIT", 60), 60, "posts")    # per IP
 
@@ -2387,7 +2388,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(404, "Unknown endpoint.")
 
         ip = self.client_address[0]
-        if post_throttle.hit(ip):
+        if path != "/api/visitor/ping" and post_throttle.hit(ip):
             return self._error(429, "Too many requests. Slow down.")
         if not self._same_origin():
             return self._error(403, "That request came from another site.")
@@ -2431,6 +2432,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if not re.fullmatch(r"[a-f0-9]{32}", visitor_id):
             return self._error(400, "Invalid visitor session.")
+        if visitor_throttle.hit(visitor_id):
+            return self._error(429, "Visitor heartbeat rate exceeded.")
         if (not re.fullmatch(r"/[A-Za-z0-9._/-]{0,119}", page)
                 or page.startswith("/api") or page.startswith("/admin")):
             return self._error(400, "Invalid page.")
