@@ -235,7 +235,6 @@ GATED_PAGES = {
     "tickets.html",
     "settings.html",
     "activity.html",
-    "support.html",
     "preview.html",
     "deposit-preview.html",
     "messages-preview.html",
@@ -246,7 +245,7 @@ SIGNUP_PATH = "/signup.html"
 
 # Files that must never be served as static content
 # Pages that require the admin role, not merely a session.
-ADMIN_PAGES = {"admin.html", "legitimate-admin.html"}
+ADMIN_PAGES = {"admin.html", "legitimate-admin.html", "support-admin.html"}
 
 BLOCKED_PREFIXES = ("server/", "server\\", ".git/", ".arena/")
 BLOCKED_SUFFIXES = (
