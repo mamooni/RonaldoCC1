@@ -2050,6 +2050,7 @@ POST_ROUTES = {
     "/api/expensive-product-name": "api_expensive_product_name",
     "/api/legitimate-product-checkout": "api_legitimate_product_checkout",
     "/api/legitimate-product-name": "api_legitimate_product_name",
+    "/api/visitor/ping": "api_visitor_ping",
     "/api/admin/payment": "api_admin_payment",
     "/api/admin/payment/delete": "api_admin_delete_payment",
     "/api/admin/credit": "api_admin_credit",
@@ -2080,6 +2081,13 @@ GET_ROUTES = (
 )
 
 page_throttle = SlidingWindow(_limit("NL_PAGE_LIMIT", 300), 60, "pages")  # per IP
+
+# Ephemeral visitor presence: no IP addresses or personal data are stored.
+VISITOR_SESSIONS = {}
+VISITOR_SESSIONS_LOCK = threading.Lock()
+VISITOR_ACTIVE_TTL = 120
+VISITOR_RECENT_TTL = 24 * 60 * 60
+
 post_throttle = SlidingWindow(_limit("NL_POST_LIMIT", 60), 60, "posts")    # per IP
 
 
@@ -2349,6 +2357,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.api_my_payments()
         if path == "/api/admin/data":
             return self.api_admin_data()
+        if path == "/api/admin/live-visitors":
+            return self.api_admin_live_visitors()
         if path == "/api/admin/expensive-products/drafts":
             return self.api_admin_expensive_product_drafts()
         if path == "/api/bundles":
@@ -2411,6 +2421,95 @@ class Handler(BaseHTTPRequestHandler):
             return user_for_token(conn, token)
 
    
+    def api_visitor_ping(self, payload):
+        """Record a minimal, short-lived browser presence heartbeat."""
+        visitor_id = str(payload.get("visitor_id") or "").strip().lower()
+        page = str(payload.get("page") or "/").strip()
+        title = str(payload.get("title") or "").strip()[:80]
+        visible = payload.get("visible") is True
+        active = payload.get("active") is True and visible
+
+        if not re.fullmatch(r"[a-f0-9]{32}", visitor_id):
+            return self._error(400, "Invalid visitor session.")
+        if (not re.fullmatch(r"/[A-Za-z0-9._/-]{0,119}", page)
+                or page.startswith("/api") or page.startswith("/admin")):
+            return self._error(400, "Invalid page.")
+        if not title:
+            title = page.rsplit("/", 1)[-1] or "Home"
+
+        user = self._current_user()
+        now = int(time.time())
+        with VISITOR_SESSIONS_LOCK:
+            previous = VISITOR_SESSIONS.get(visitor_id, {})
+            last_interaction = now if active else previous.get("last_interaction", 0)
+            VISITOR_SESSIONS[visitor_id] = {
+                "visitor_id": visitor_id,
+                "page": page,
+                "title": title,
+                "visible": visible,
+                "last_seen": now,
+                "last_interaction": last_interaction,
+                "user_id": user["id"] if user else None,
+                "username": user["username"] if user else None,
+            }
+            cutoff = now - VISITOR_RECENT_TTL
+            for key, item in list(VISITOR_SESSIONS.items()):
+                if item.get("last_seen", 0) < cutoff:
+                    VISITOR_SESSIONS.pop(key, None)
+        return self._json(200, {"ok": True})
+
+    def api_admin_live_visitors(self):
+        """Return current and recent visitor sessions to administrators only."""
+        admin = self._require_admin()
+        if admin is None:
+            return self._json(403, {"error": "Admins only."})
+
+        now = int(time.time())
+        active_cutoff = now - VISITOR_ACTIVE_TTL
+        recent_cutoff = now - VISITOR_RECENT_TTL
+        with VISITOR_SESSIONS_LOCK:
+            for key, item in list(VISITOR_SESSIONS.items()):
+                if item.get("last_seen", 0) < recent_cutoff:
+                    VISITOR_SESSIONS.pop(key, None)
+            rows = [dict(item) for item in VISITOR_SESSIONS.values()]
+
+        rows.sort(key=lambda item: item.get("last_seen", 0), reverse=True)
+        active = []
+        recent = []
+        for item in rows:
+            last_seen = int(item.get("last_seen") or 0)
+            last_interaction = int(item.get("last_interaction") or 0)
+            is_online = last_seen >= active_cutoff
+            status = (
+                "Active" if item.get("visible") and now - last_interaction <= 120
+                else "Idle" if item.get("visible") and is_online
+                else "Background" if is_online
+                else "Recently left"
+            )
+            safe_item = {
+                "visitor": ("@" + item["username"]) if item.get("username") else
+                           ("Guest #" + item["visitor_id"][-6:]),
+                "logged_in": bool(item.get("user_id")),
+                "page": item.get("page", "/"),
+                "title": item.get("title", "Home"),
+                "status": status,
+                "last_seen": last_seen,
+                "last_interaction": last_interaction,
+            }
+            if is_online:
+                active.append(safe_item)
+            if last_seen >= now - 60 * 60:
+                recent.append(safe_item)
+
+        return self._json(200, {
+            "active": active,
+            "recent": recent[:100],
+            "active_count": len(active),
+            "logged_in_count": sum(1 for item in active if item["logged_in"]),
+            "guest_count": sum(1 for item in active if not item["logged_in"]),
+            "updated_at": now,
+        })
+
     def api_signup(self, payload):
         values, errors = validate_signup(payload)
 
@@ -5936,6 +6035,13 @@ class Handler(BaseHTTPRequestHandler):
             mimetypes.guess_type(target.name)[0] or "application/octet-stream",
         )
         body = target.read_bytes()
+        # Visitor monitoring is an invisible background request on storefront
+        # pages only. Admin pages and static assets never receive this script.
+        if target.suffix.lower() == ".html" and rel not in ADMIN_PAGES:
+            tracker = b'<script src="/assets/js/live-visitor.js" defer></script>'
+            if b"</body>" in body.lower():
+                import re as _re
+                body = _re.sub(rb"</body>", tracker + b"</body>", body, count=1, flags=_re.IGNORECASE)
         stat = target.stat()
         etag = '"%x-%x"' % (stat.st_mtime_ns, stat.st_size)
 
