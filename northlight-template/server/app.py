@@ -114,6 +114,7 @@ SMTP_PASSWORD = os.environ.get("NL_SMTP_PASSWORD", "")
 SMTP_FROM = os.environ.get("NL_SMTP_FROM", "").strip()
 RESEND_API_KEY = os.environ.get("NL_RESEND_API_KEY", "")
 RESEND_FROM = os.environ.get("NL_RESEND_FROM", "").strip()
+SUPPORT_TELEGRAM_URL = os.environ.get("NL_SUPPORT_TELEGRAM_URL", "").strip()
 PUBLIC_BASE_URL = os.environ.get("NL_PUBLIC_BASE_URL", "").rstrip("/")
 # CoinGecko API configuration
 COINGECKO_API_KEY = os.environ.get("COINGECKO_API_KEY", "").strip()
@@ -389,6 +390,20 @@ CREATE TABLE IF NOT EXISTS revenue_adjustments (
     created_by INTEGER
 );
 CREATE INDEX IF NOT EXISTS revenue_adjustments_created ON revenue_adjustments(created_at, id);
+CREATE TABLE IF NOT EXISTS support_tickets (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ subject TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open',
+ created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS support_tickets_user ON support_tickets(user_id, id);
+CREATE TABLE IF NOT EXISTS support_replies (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ ticket_id INTEGER NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
+ sender_role TEXT NOT NULL, sender_id INTEGER, message TEXT NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS support_replies_ticket ON support_replies(ticket_id, id);
+
 """
 
 # --------------------------------------------------------------------------
@@ -1311,6 +1326,8 @@ def init_mysql():
             "KEY expensive_product_drafts_status (status)"
             ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
         )
+        conn.execute("CREATE TABLE IF NOT EXISTS support_tickets (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, user_id INT UNSIGNED NOT NULL, subject VARCHAR(160) NOT NULL, status VARCHAR(20) NOT NULL DEFAULT 'open', created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, KEY support_tickets_user (user_id, id), CONSTRAINT support_tickets_user_fk FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4")
+        conn.execute("CREATE TABLE IF NOT EXISTS support_replies (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, ticket_id BIGINT UNSIGNED NOT NULL, sender_role VARCHAR(20) NOT NULL, sender_id INT UNSIGNED NULL, message TEXT NOT NULL, created_at BIGINT NOT NULL, KEY support_replies_ticket (ticket_id, id), CONSTRAINT support_replies_ticket_fk FOREIGN KEY (ticket_id) REFERENCES support_tickets(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4")
         missing = [t for t in MYSQL_TABLES if not _has_table(conn, t)]
         if missing:
             raise SystemExit(
@@ -2077,6 +2094,9 @@ POST_ROUTES = {
     "/api/admin/legitimate-products/import": "api_admin_import_legitimate_products",
     "/api/admin/legitimate-products/publish-import": "api_admin_publish_legitimate_import",
     "/api/admin/legitimate-products/publish-all-drafts": "api_admin_publish_all_legitimate_drafts",
+    "/api/support/tickets": "api_support_create_ticket",
+    "/api/support/reply": "api_support_reply",
+    "/api/admin/support/reply": "api_admin_support_reply",
 }
 
 GET_ROUTES = (
@@ -2349,7 +2369,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/me":
             return self.api_me()
         if path == "/api/public-config":
-            return self._json(200, {"turnstile_site_key": TURNSTILE_SITE_KEY})
+            return self._json(200, {"turnstile_site_key": TURNSTILE_SITE_KEY, "support_telegram_url": SUPPORT_TELEGRAM_URL})
+        if path == "/api/support/tickets":
+            return self.api_support_tickets()
+        if path == "/api/admin/support/tickets":
+            return self.api_admin_support_tickets()
         if path == "/api/orders":
             return self.api_orders()
         if path == "/api/expensive-product-orders":
@@ -5578,6 +5602,72 @@ class Handler(BaseHTTPRequestHandler):
     
     
     
+
+    def api_support_tickets(self):
+        user = self._current_user()
+        if user is None:
+            return self._json(401, {"error": "Sign in to view your support tickets."})
+        with db() as conn:
+            rows = conn.execute("SELECT id, subject, status, created_at, updated_at FROM support_tickets WHERE user_id = ? ORDER BY id DESC LIMIT 100", (user["id"],)).fetchall()
+            tickets = []
+            for row in rows:
+                replies = conn.execute("SELECT id, sender_role, message, created_at FROM support_replies WHERE ticket_id = ? ORDER BY id", (row["id"],)).fetchall()
+                tickets.append({"id": row["id"], "subject": row["subject"], "status": row["status"], "created_at": row["created_at"], "updated_at": row["updated_at"], "replies": [dict(r) for r in replies]})
+        return self._json(200, {"tickets": tickets})
+
+    def api_support_create_ticket(self, payload):
+        user = self._current_user()
+        if user is None:
+            return self._json(401, {"error": "Sign in before submitting a ticket."})
+        subject = str(payload.get("subject") or "").strip()
+        message = str(payload.get("message") or "").strip()
+        if not subject or len(subject) > 160 or len(message) < 10 or len(message) > 8000:
+            return self._json(400, {"error": "Enter a subject (up to 160 characters) and a message between 10 and 8,000 characters."})
+        now = int(time.time())
+        with db(write=True) as conn:
+            cur = conn.execute("INSERT INTO support_tickets (user_id, subject, status, created_at, updated_at) VALUES (?, ?, 'open', ?, ?)", (user["id"], subject, now, now))
+            ticket_id = cur.lastrowid
+            conn.execute("INSERT INTO support_replies (ticket_id, sender_role, sender_id, message, created_at) VALUES (?, 'customer', ?, ?, ?)", (ticket_id, user["id"], message, now))
+        return self._json(201, {"ok": True, "ticket_id": ticket_id})
+
+    def api_support_reply(self, payload):
+        user = self._current_user()
+        if user is None:
+            return self._json(401, {"error": "Sign in to reply to a ticket."})
+        try:
+            ticket_id = int(payload.get("ticket_id"))
+        except (TypeError, ValueError):
+            return self._json(400, {"error": "Invalid ticket."})
+        message = str(payload.get("message") or "").strip()
+        if len(message) < 2 or len(message) > 8000:
+            return self._json(400, {"error": "Your reply must be between 2 and 8,000 characters."})
+        now = int(time.time())
+        with db(write=True) as conn:
+            ticket = conn.execute("SELECT id, user_id FROM support_tickets WHERE id = ?", (ticket_id,)).fetchone()
+            if ticket is None or (user.get("role") != "admin" and ticket["user_id"] != user["id"]):
+                return self._json(404, {"error": "Ticket not found."})
+            role = "admin" if user.get("role") == "admin" else "customer"
+            conn.execute("INSERT INTO support_replies (ticket_id, sender_role, sender_id, message, created_at) VALUES (?, ?, ?, ?, ?)", (ticket_id, role, user["id"], message, now))
+            conn.execute("UPDATE support_tickets SET status = ?, updated_at = ? WHERE id = ?", ("answered" if role == "admin" else "open", now, ticket_id))
+        return self._json(200, {"ok": True})
+
+    def api_admin_support_reply(self, payload):
+        user = self._current_user()
+        if user is None or user.get("role") != "admin":
+            return self._json(403, {"error": "Admins only."})
+        return self.api_support_reply(payload)
+
+    def api_admin_support_tickets(self):
+        if self._require_admin() is None:
+            return self._json(403, {"error": "Admins only."})
+        with db() as conn:
+            rows = conn.execute("SELECT t.id, t.user_id, u.username, u.email, t.subject, t.status, t.created_at, t.updated_at FROM support_tickets t JOIN users u ON u.id = t.user_id ORDER BY CASE WHEN t.status = 'open' THEN 0 ELSE 1 END, t.updated_at DESC LIMIT 300").fetchall()
+            tickets = []
+            for row in rows:
+                replies = conn.execute("SELECT id, sender_role, message, created_at FROM support_replies WHERE ticket_id = ? ORDER BY id", (row["id"],)).fetchall()
+                tickets.append({"id": row["id"], "user_id": row["user_id"], "username": row["username"], "email": row["email"], "subject": row["subject"], "status": row["status"], "created_at": row["created_at"], "updated_at": row["updated_at"], "replies": [dict(r) for r in replies]})
+        return self._json(200, {"tickets": tickets})
+
     def api_me(self):
         user = self._current_user()
         if user is None:
