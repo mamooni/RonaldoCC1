@@ -2438,6 +2438,8 @@ class Handler(BaseHTTPRequestHandler):
             title = page.rsplit("/", 1)[-1] or "Home"
 
         user = self._current_user()
+        if user is not None and user.get("role") == "admin":
+            return self._json(200, {"ok": True, "ignored": True})
         now = int(time.time())
         with VISITOR_SESSIONS_LOCK:
             previous = VISITOR_SESSIONS.get(visitor_id, {})
