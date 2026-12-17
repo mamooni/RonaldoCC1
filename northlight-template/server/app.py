@@ -1309,10 +1309,6 @@ def init_mysql():
             "KEY expensive_product_drafts_status (status)"
             ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
         )
-Import database/northlight.sql into `"
-                + MYSQL["database"]
-                + "` (phpMyAdmin → Import) and start again."
-            )
         conn.execute(
             "CREATE TABLE IF NOT EXISTS revenue_adjustments ("
             "id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, "
