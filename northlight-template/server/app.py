@@ -2492,8 +2492,7 @@ class Handler(BaseHTTPRequestHandler):
                 else "Recently left"
             )
             safe_item = {
-                "visitor": ("@" + item["username"]) if item.get("username") else
-                           ("Guest #" + item["visitor_id"][-6:]),
+                "username": item.get("username") or None,
                 "logged_in": bool(item.get("user_id")),
                 "page": item.get("page", "/"),
                 "title": item.get("title", "Home"),
