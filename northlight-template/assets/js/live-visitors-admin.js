@@ -3,9 +3,7 @@
   "use strict";
   var body = document.getElementById("liveVisitorsBody");
   if (!body) return;
-  var recentBody = document.getElementById("recentVisitorsBody");
   var empty = document.getElementById("liveVisitorsEmpty");
-  var recentEmpty = document.getElementById("recentVisitorsEmpty");
   var stats = document.getElementById("liveVisitorStats");
   var updated = document.getElementById("liveVisitorsUpdated");
   var timer = null;
@@ -24,18 +22,17 @@
     if (minutes < 60) return minutes + " min ago";
     return Math.floor(minutes / 60) + " hr ago";
   }
-  function renderRows(target, items, isRecent) {
-    target.replaceChildren();
+  function renderRows(items) {
+    body.replaceChildren();
     items.forEach(function (item) {
       var tr = document.createElement("tr");
-      cell(tr, item.username || "Guest");
-      cell(tr, item.title || item.page || "Unknown page");
+      cell(tr, item.username);
+      cell(tr, item.title || item.page || "—");
       cell(tr, item.status);
-      cell(tr, timeAgo(item.last_seen));
-      target.appendChild(tr);
+      cell(tr, item.status === "Offline" ? "—" : timeAgo(item.last_seen));
+      body.appendChild(tr);
     });
-    if (isRecent) recentEmpty.hidden = items.length > 0;
-    else empty.hidden = items.length > 0;
+    empty.hidden = items.length > 0;
   }
   function load() {
     fetch("/api/admin/live-visitors", { credentials: "same-origin", cache: "no-store" })
@@ -49,10 +46,9 @@
       })
       .then(function (data) {
         if (!data) return;
-        stats.textContent = data.active_count + " online · " +
-          data.logged_in_count + " signed in · " + data.guest_count + " guests";
-        renderRows(body, data.active || [], false);
-        renderRows(recentBody, data.recent || [], true);
+        stats.textContent = data.customer_count + " customers · " +
+          data.online_count + " online · " + data.offline_count + " offline";
+        renderRows(data.customers || []);
         updated.textContent = "Last updated " + new Date(data.updated_at * 1000).toLocaleTimeString() +
           " · refreshes every 10 seconds";
       })
