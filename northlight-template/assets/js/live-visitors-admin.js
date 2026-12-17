@@ -28,7 +28,7 @@
     target.replaceChildren();
     items.forEach(function (item) {
       var tr = document.createElement("tr");
-      cell(tr, item.visitor + (item.logged_in ? " · Customer" : " · Guest"));
+      cell(tr, item.username || "Guest");
       cell(tr, item.title || item.page || "Unknown page");
       cell(tr, item.status);
       cell(tr, timeAgo(item.last_seen));
