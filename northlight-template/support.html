@@ -1,9 +1,153 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Northlight Support</title><link rel="stylesheet" href="assets/css/styles.css"><style>
-.support-wrap{max-width:860px;margin:48px auto;padding:24px}.support-panel{background:var(--surface,#fff);border:1px solid var(--line,#ddd);border-radius:16px;padding:24px;margin:18px 0}.support-actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:20px}.support-action{display:inline-block;padding:12px 18px;border-radius:9px;background:#172554;color:white;text-decoration:none;font-weight:700}.support-action.secondary{background:transparent;color:inherit;border:1px solid #999}.support-muted{opacity:.75}.support-wrap h1{font-size:2rem}
-</style></head><body><main class="support-wrap"><p><a href="index.html">← Back to Northlight</a></p><h1>How can we help?</h1><p class="support-muted">You do not need to purchase anything to contact our support team.</p>
-<section class="support-panel"><h2>Contact support</h2><p>For quick questions, use Telegram. For account, payment, order or product issues that need a record, submit a support ticket and follow the conversation from your account.</p><div class="support-actions"><a class="support-action" id="telegramSupport" href="#" hidden target="_blank" rel="noopener">Chat on Telegram</a><a class="support-action secondary" href="tickets.html">Create a support ticket</a><a class="support-action secondary" href="messages.html">View my support tickets</a></div><p id="telegramUnavailable" class="support-muted">Telegram contact is being configured. You can still create a ticket.</p></section>
-<section class="support-panel"><h2>What to include</h2><ul><li>Your order or product reference, if you have one.</li><li>A clear description of what happened.</li><li>Any relevant transaction reference — never send your password or private keys.</li></ul></section>
-</main><script>
-fetch("api/public-config").then(r=>r.ok?r.json():{}).then(c=>{if(c.support_telegram_url){const a=document.getElementById("telegramSupport");a.href=c.support_telegram_url;a.hidden=false;document.getElementById("telegramUnavailable").hidden=true;}}).catch(()=>{});
-</script></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Step-by-step help for using Northlight.">
+  <title>Help Centre | Northlight</title>
+  <link rel="icon" type="image/png" href="logo.png">
+  <link rel="stylesheet" href="assets/css/styles.css">
+  <style>
+    .help{max-width:1080px;margin:0 auto;padding:34px 22px 72px;color:var(--text,#172033)}
+    .help a{color:var(--accent,#3157d5)}
+    .help-hero{padding:34px 30px;border:1px solid var(--line,#dfe3eb);border-radius:20px;background:var(--surface,#fff)}
+    .help-eyebrow{font-size:.78rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#5268b7}
+    .help-hero h1{font-size:clamp(2rem,5vw,3rem);line-height:1.08;margin:10px 0}
+    .help-hero p{max-width:680px;color:var(--muted,#687386);line-height:1.65}
+    .help-search{display:block;width:100%;max-width:560px;margin-top:22px;padding:14px 16px;border:1px solid var(--line,#dfe3eb);border-radius:12px;background:var(--surface,#fff);color:inherit;font:inherit}
+    .help-shortcuts{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:12px;margin:20px 0 30px}
+    .help-shortcut{display:block;padding:16px;border:1px solid var(--line,#dfe3eb);border-radius:14px;background:var(--surface,#fff);text-decoration:none;color:inherit!important}
+    .help-shortcut strong{display:block;margin-bottom:5px}.help-shortcut span{font-size:.88rem;color:var(--muted,#687386)}
+    .help-section{margin:30px 0}.help-section h2{font-size:1.35rem;margin:0 0 12px}
+    .help-item{border:1px solid var(--line,#dfe3eb);border-radius:13px;background:var(--surface,#fff);margin:10px 0;overflow:hidden}
+    .help-item summary{cursor:pointer;list-style:none;padding:17px 19px;font-weight:750;display:flex;align-items:center;justify-content:space-between;gap:16px}
+    .help-item summary::-webkit-details-marker{display:none}.help-item summary:after{content:"+";font-size:1.3rem;color:#6575b7}
+    .help-item[open] summary:after{content:"−"}
+    .help-answer{padding:0 19px 18px;color:var(--muted,#687386);line-height:1.7}
+    .help-answer ol,.help-answer ul{padding-left:22px}.help-answer li{margin:6px 0}
+    .help-note{padding:13px 15px;border-left:3px solid #667bd1;background:rgba(102,123,209,.08);border-radius:7px;color:var(--text,#172033)}
+    .help-contact{margin-top:34px;padding:24px;border-radius:18px;background:#111c36;color:#fff}
+    .help-contact p{color:#d5dbea;line-height:1.6}.help-telegram{display:inline-flex;align-items:center;gap:9px;margin-top:8px;padding:12px 17px;border-radius:10px;background:#fff;color:#14203b!important;text-decoration:none;font-weight:800}
+    .help-back{display:inline-block;margin-bottom:18px;text-decoration:none}
+    .help-empty{display:none;color:var(--muted,#687386);padding:14px}
+    @media(max-width:600px){.help{padding:22px 14px 48px}.help-hero{padding:24px 19px}.help-hero h1{font-size:2rem}}
+  </style>
+</head>
+<body>
+  <main class="help">
+    <a class="help-back" href="index.html">← Back to Northlight</a>
+    <section class="help-hero">
+      <div class="help-eyebrow">Northlight Help Centre</div>
+      <h1>Find your way around.</h1>
+      <p>New to Northlight or unsure what to do next? Use these short guides to find products, understand product information, fund your wallet and complete a purchase.</p>
+      <input class="help-search" id="helpSearch" type="search" placeholder="Search help topics…" aria-label="Search help topics">
+    </section>
+
+    <nav class="help-shortcuts" aria-label="Popular help topics">
+      <a class="help-shortcut" href="#getting-started"><strong>Getting started</strong><span>Create an account and sign in</span></a>
+      <a class="help-shortcut" href="#finding-products"><strong>Finding products</strong><span>Search and browse the catalogue</span></a>
+      <a class="help-shortcut" href="#wallet"><strong>Wallet & deposits</strong><span>Add funds to your balance</span></a>
+      <a class="help-shortcut" href="#buying"><strong>Buying products</strong><span>Cart and checkout guidance</span></a>
+    </nav>
+
+    <section class="help-section" id="getting-started" data-help-group>
+      <h2>1. Getting started</h2>
+      <details class="help-item" open>
+        <summary>How do I create a Northlight account?</summary>
+        <div class="help-answer"><ol><li>Open the <a href="signup.html">Sign Up</a> page.</li><li>Enter the requested account details and complete any security check shown.</li><li>Submit the form. Once your account is created, use the <a href="login.html">Log In</a> page whenever you return.</li></ol></div>
+      </details>
+      <details class="help-item">
+        <summary>How do I sign in?</summary>
+        <div class="help-answer">Open <a href="login.html">Log In</a>, enter the email and password associated with your account, and submit. If you cannot remember your password, use the <a href="forgot-password.html">Forgot Password</a> link.</div>
+      </details>
+      <details class="help-item">
+        <summary>Where are my account options?</summary>
+        <div class="help-answer">Open the account/avatar menu near the top of the site. Depending on your account, it contains links such as My Account, Your Activities, Support and Sign Out.</div>
+      </details>
+    </section>
+
+    <section class="help-section" id="finding-products" data-help-group>
+      <h2>2. Finding products</h2>
+      <details class="help-item" open>
+        <summary>How do I search the regular product catalogue?</summary>
+        <div class="help-answer"><ol><li>Open the <a href="search.html">NON VBV</a> catalogue from the Goods menu.</li><li>Use the search field to search by Base or Seller.</li><li>Use the Country and Format filters if you want to narrow the results.</li><li>Choose a sort order and press Search. Use Clear to reset the filters.</li><li>On a phone, swipe the results table horizontally to see columns that do not fit on screen.</li></ol></div>
+      </details>
+      <details class="help-item">
+        <summary>Where do I find the expensive catalogue?</summary>
+        <div class="help-answer">Open <a href="expensive.html">Enroll</a> from the Goods menu. Use the available search and filters on that page to narrow the listings, then open the product details before deciding what to do next.</div>
+      </details>
+      <details class="help-item">
+        <summary>What do the product details mean?</summary>
+        <div class="help-answer"><ul><li><strong>Seller:</strong> the seller name shown on the listing.</li><li><strong>Quality:</strong> the quality label assigned to that listing.</li><li><strong>ID / BIN:</strong> the product reference displayed in the catalogue.</li><li><strong>ExpDate:</strong> the expiry date shown on the listing.</li><li><strong>Address:</strong> the location information displayed for the listing.</li><li><strong>Refund period:</strong> the refund period stated on that particular listing.</li><li><strong>Price:</strong> the listed purchase price.</li></ul><p class="help-note">Read the full listing before buying. Do not assume two products have identical details or refund terms.</p></div>
+      </details>
+    </section>
+
+    <section class="help-section" id="wallet" data-help-group>
+      <h2>3. Wallet & deposits</h2>
+      <details class="help-item">
+        <summary>How do I add funds to my wallet?</summary>
+        <div class="help-answer"><ol><li>Open <a href="deposit.html">Wallet / Deposit</a>.</li><li>Choose the available cryptocurrency and network, then enter the deposit amount.</li><li>Create the deposit and read the payment details shown on screen.</li><li>Send the exact amount to the address using the exact network displayed.</li><li>Wait for the required network confirmations and check Recent Deposits for the status.</li></ol><p class="help-note">Never send funds using a different network or to an address copied from an old deposit. Check the current deposit instructions every time.</p></div>
+      </details>
+      <details class="help-item">
+        <summary>Why has my deposit not appeared yet?</summary>
+        <div class="help-answer">A deposit may still be waiting for blockchain confirmations or processing. Check its status in Recent Deposits first. If it remains unresolved, contact support with the deposit reference and transaction hash. Never share your wallet seed phrase or private keys.</div>
+      </details>
+      <details class="help-item">
+        <summary>Where can I see my balance?</summary>
+        <div class="help-answer">Your wallet balance is shown in the Wallet area near the top of the site. Open <a href="deposit.html">Wallet / Deposit</a> to view deposit options and recent deposit activity.</div>
+      </details>
+    </section>
+
+    <section class="help-section" id="buying" data-help-group>
+      <h2>4. Buying products</h2>
+      <details class="help-item">
+        <summary>How do I make a purchase?</summary>
+        <div class="help-answer"><ol><li>Find the product in the relevant catalogue.</li><li>Read its details, price, expiry and refund period carefully.</li><li>Use the product's available purchase or cart action and follow the checkout steps shown.</li><li>Review the final details before confirming. Make sure your wallet has enough available balance for the total.</li></ol></div>
+      </details>
+      <details class="help-item">
+        <summary>My purchase or checkout is not working. What should I check?</summary>
+        <div class="help-answer">Check that you are signed in, the product is still available, and your wallet balance covers the displayed total. Refresh the page once and try again. If the issue continues, contact support and include the product reference and a screenshot of the error. Never send your password.</div>
+      </details>
+      <details class="help-item">
+        <summary>How do I understand the refund period?</summary>
+        <div class="help-answer">The refund period is displayed on the individual product listing. Check that information before purchasing. If you need clarification about a particular listing or an order, contact support and provide its reference.</div>
+      </details>
+    </section>
+
+    <section class="help-section" id="safety" data-help-group>
+      <h2>5. Staying safe</h2>
+      <details class="help-item">
+        <summary>What information should I never share?</summary>
+        <div class="help-answer">Never share your password, one-time verification codes, wallet seed phrase, private keys or full payment credentials with anyone claiming to be support. Northlight support should not need those secrets to investigate a problem.</div>
+      </details>
+      <details class="help-item">
+        <summary>What should I send when asking for help?</summary>
+        <div class="help-answer">Explain what you were trying to do, the page you were using, and what happened. Include a product, order or deposit reference where relevant. A screenshot of the error can help, but hide personal or payment information that is not needed.</div>
+      </details>
+    </section>
+
+    <section class="help-contact">
+      <h2>Still need a hand?</h2>
+      <p>If the guide does not answer your question, contact Northlight support on Telegram. Tell us which page you are using and what you are stuck on.</p>
+      <a class="help-telegram" href="https://t.me/Ronaldosupport1" target="_blank" rel="noopener noreferrer">Contact Northlight on Telegram ↗</a>
+    </section>
+  </main>
+  <script>
+    (function(){
+      const input=document.getElementById("helpSearch");
+      const items=[...document.querySelectorAll(".help-item")];
+      const groups=[...document.querySelectorAll("[data-help-group]")];
+      const empty=document.createElement("p");
+      empty.className="help-empty";
+      empty.textContent="No matching help topics. Try a different search or contact support below.";
+      input.insertAdjacentElement("afterend",empty);
+      input.addEventListener("input",function(){
+        const q=input.value.trim().toLowerCase();
+        items.forEach(item=>{item.hidden=!!q&&!item.textContent.toLowerCase().includes(q);if(q&&!item.hidden)item.open=true;});
+        groups.forEach(group=>{group.hidden=!group.querySelector(".help-item:not([hidden])");});
+        empty.style.display=groups.some(group=>!group.hidden)?"none":"block";
+      });
+    })();
+  </script>
+</body>
+</html>
