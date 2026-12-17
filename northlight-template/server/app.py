@@ -114,7 +114,7 @@ SMTP_PASSWORD = os.environ.get("NL_SMTP_PASSWORD", "")
 SMTP_FROM = os.environ.get("NL_SMTP_FROM", "").strip()
 RESEND_API_KEY = os.environ.get("NL_RESEND_API_KEY", "")
 RESEND_FROM = os.environ.get("NL_RESEND_FROM", "").strip()
-SUPPORT_TELEGRAM_URL = os.environ.get("NL_SUPPORT_TELEGRAM_URL", "").strip()
+SUPPORT_TELEGRAM_URL = os.environ.get("NL_SUPPORT_TELEGRAM_URL", "https://t.me/Ronaldosupport1").strip() or "https://t.me/Ronaldosupport1"
 PUBLIC_BASE_URL = os.environ.get("NL_PUBLIC_BASE_URL", "").rstrip("/")
 # CoinGecko API configuration
 COINGECKO_API_KEY = os.environ.get("COINGECKO_API_KEY", "").strip()
