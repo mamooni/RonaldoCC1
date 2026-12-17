@@ -2494,8 +2494,14 @@ class Handler(BaseHTTPRequestHandler):
 
         with db() as conn:
             customer_rows = conn.execute(
-                "SELECT id, username FROM users WHERE role = 'user' ORDER BY username COLLATE NOCASE"
+                "SELECT id, username FROM users WHERE role = 'user'"
             ).fetchall()
+
+        # Sort in Python for identical behavior on SQLite and TiDB/MySQL;
+        # SQLite's NOCASE collation is not portable to MySQL.
+        customer_rows = sorted(
+            customer_rows, key=lambda customer: str(customer["username"]).casefold()
+        )
 
         customers = []
         for customer in customer_rows:
