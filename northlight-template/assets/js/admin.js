@@ -104,6 +104,7 @@
 
     var definitions = [
       { id: "overview", label: "Overview", title: "Overview", hint: "A quick view of your store activity." },
+      { id: "visitors", label: "Live Visitors", title: "Live Visitors", hint: "See current and recently active storefront visitors." },
       { id: "payments", label: "Payments", title: "Payments", hint: "Review incoming payments and manage payment history." },
       { id: "orders", label: "Orders", title: "Orders", hint: "Review orders across your catalogues." },
       { id: "customers", label: "Customers", title: "Customers", hint: "Manage customer accounts and wallet credits." },
@@ -153,6 +154,7 @@
     function pageFor(block) {
       var heading = block.querySelector("h2, h3");
       var label = heading ? heading.textContent.trim().toLowerCase() : "";
+      if (label === "live visitors") return "visitors";
       if (label === "payments to review" || label === "payment history") return "payments";
       if (label === "non vbv orders" || label === "enroll orders" || label === "legitimate catalogue orders") return "orders";
       if (label === "manual wallet credit" || label === "users") return "customers";
