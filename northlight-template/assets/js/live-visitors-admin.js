@@ -29,7 +29,7 @@
       cell(tr, item.username);
       cell(tr, item.title || item.page || "—");
       cell(tr, item.status);
-      cell(tr, item.status === "Offline" ? "—" : timeAgo(item.last_seen));
+      cell(tr, item.last_seen ? timeAgo(item.last_seen) : "No recorded visit");
       body.appendChild(tr);
     });
     empty.hidden = items.length > 0;
