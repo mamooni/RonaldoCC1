@@ -2487,10 +2487,11 @@ class Handler(BaseHTTPRequestHandler):
             if not user_id:
                 continue
             last_seen = int(item.get("last_seen") or 0)
-            if last_seen >= active_cutoff:
-                current = sessions_by_user.get(user_id)
-                if current is None or last_seen > current.get("last_seen", 0):
-                    sessions_by_user[user_id] = item
+            # Keep the most recent known session even after it goes offline,
+            # so its last-seen timestamp remains visible in the admin table.
+            current = sessions_by_user.get(user_id)
+            if current is None or last_seen > int(current.get("last_seen") or 0):
+                sessions_by_user[user_id] = item
 
         with db() as conn:
             customer_rows = conn.execute(
@@ -2509,8 +2510,10 @@ class Handler(BaseHTTPRequestHandler):
             if session:
                 last_seen = int(session.get("last_seen") or 0)
                 last_interaction = int(session.get("last_interaction") or 0)
+                is_online = last_seen >= active_cutoff
                 status = (
-                    "Active" if session.get("visible") and now - last_interaction <= 120
+                    "Offline" if not is_online
+                    else "Active" if session.get("visible") and now - last_interaction <= 120
                     else "Idle" if session.get("visible")
                     else "Background"
                 )
@@ -2518,8 +2521,8 @@ class Handler(BaseHTTPRequestHandler):
                     "user_id": customer["id"],
                     "username": customer["username"],
                     "status": status,
-                    "page": session.get("page", "/"),
-                    "title": session.get("title", "Home"),
+                    "page": session.get("page", "—") if is_online else "—",
+                    "title": session.get("title", "Home") if is_online else "—",
                     "last_seen": last_seen,
                 })
             else:
