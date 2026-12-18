@@ -294,16 +294,32 @@
 
   async function loadProducts() {
     try {
-      const response = await fetch("api/expensive-products");
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || "Could not load products.");
+      // The storefront catalogue API is paginated (20 by default, max 100).
+      // Fetch every page here so the admin editor never silently omits products.
+      const firstResponse = await fetch("api/expensive-products?page=1&per_page=100");
+      const firstData = await firstResponse.json();
+      if (!firstResponse.ok) {
+        throw new Error(firstData.error || "Could not load products.");
       }
 
-      allProducts = Array.isArray(data.products) ? data.products : [];
-      visibleProductCount = PRODUCTS_PER_PAGE;
+      const total = Number(firstData.total) || 0;
+      const loaded = Array.isArray(firstData.products) ? firstData.products.slice() : [];
+      const pageSize = Number(firstData.per_page) || 100;
+      const pageCount = Math.ceil(total / pageSize);
+
+      for (let page = 2; page <= pageCount; page += 1) {
+        const response = await fetch("api/expensive-products?page=" + page + "&per_page=" + pageSize);
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.error || ("Could not load product page " + page + "."));
+        }
+        if (Array.isArray(data.products)) loaded.push.apply(loaded, data.products);
+      }
+
+      allProducts = loaded;
+      visibleProductCount = allProducts.length;
       renderProducts();
+      showNote(allProducts.length + " of " + total + " products loaded for editing.", false);
     } catch (error) {
       showNote(error.message || "Could not load existing products.", true);
     }
