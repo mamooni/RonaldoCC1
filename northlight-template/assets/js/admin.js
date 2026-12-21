@@ -649,11 +649,15 @@
         credentials: "same-origin",
         body: JSON.stringify({ id: Number(revertId) })
       })
-        .then(parseResponse)
+        .then(function (response) {
+          return response.json().then(function (body) {
+            if (!response.ok) throw new Error(body.error || "Could not revert deposit.");
+            return body;
+          });
+        })
         .then(function (result) {
-          if (!result.ok) throw new Error(result.body.error || "Could not revert deposit.");
-          note("Deposit #" + revertId + " reverted. New wallet balance: " + money(result.body.balance) + ".", "ok");
-          return loadDashboard();
+          note("Deposit #" + revertId + " reverted. New wallet balance: " + money(result.balance) + ".", "ok");
+          return load();
         })
         .catch(function (error) {
           note(error.message || "Could not revert deposit.", "warn");
