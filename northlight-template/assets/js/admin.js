@@ -298,8 +298,8 @@
         revenueCell.appendChild(revenueButton);
       } else {
         revenueCell.appendChild(chip(
-          payment.status === "confirmed" ? "Included" : "—",
-          payment.status === "confirmed" ? "ok" : "muted"
+          payment.reversed_at ? "Reversed" : (payment.status === "confirmed" ? "Included" : "—"),
+          payment.reversed_at ? "no" : (payment.status === "confirmed" ? "ok" : "muted")
         ));
       }
       tr.appendChild(revenueCell);
