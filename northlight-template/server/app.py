@@ -2062,6 +2062,7 @@ POST_ROUTES = {
     "/api/admin/payment": "api_admin_payment",
     "/api/admin/payment/revert": "api_admin_revert_payment",
     "/api/admin/payment/delete": "api_admin_delete_payment",
+    "/api/admin/account/delete": "api_admin_delete_account",
     "/api/admin/credit": "api_admin_credit",
     "/api/admin/payment/revenue": "api_admin_payment_revenue",
     "/api/admin/revenue-adjustment": "api_admin_revenue_adjustment",
@@ -3438,6 +3439,66 @@ class Handler(BaseHTTPRequestHandler):
         return self._json(200, {
             "ok": True, "id": payment_id, "revenue_included": include,
             "message": "Manual credit revenue setting updated. Wallet unchanged.",
+        })
+
+    def api_admin_delete_account(self, payload):
+        """Permanently delete a customer account on explicit admin request."""
+        admin = self._require_admin()
+        if admin is None:
+            return self._json(403, {"error": "Admins only."})
+        if admin_throttle.hit(admin["id"]):
+            return self._error(429, "Slow down for a moment.")
+        if not isinstance(payload, dict):
+            return self._error(400, "Invalid request.")
+
+        try:
+            user_id = int(payload.get("user_id"))
+            if user_id < 1:
+                raise ValueError
+        except (TypeError, ValueError):
+            return self._error(400, "A valid customer account is required.")
+
+        if user_id == int(admin["id"]):
+            return self._error(409, "You cannot delete the admin account currently signed in.")
+
+        with db(write=True) as conn:
+            customer = conn.execute(
+                "SELECT id, username, email, role, balance_cents FROM users WHERE id = ?",
+                (user_id,),
+            ).fetchone()
+            if customer is None:
+                return self._error(404, "Customer account not found.")
+            if customer["role"] != "user":
+                return self._error(409, "Only customer accounts can be deleted here.")
+            if int(customer["balance_cents"] or 0) != 0:
+                return self._error(
+                    409,
+                    "This account still has money in its wallet. Resolve the remaining balance before deleting it."
+                )
+
+            audit(
+                conn,
+                "account.admin_delete",
+                actor=admin,
+                target=str(user_id),
+                detail=(
+                    f"Admin permanently deleted customer account {customer['username']} "
+                    f"({customer['email']}); wallet balance was zero. Related account records were cascade-deleted."
+                ),
+                ip=self.client_address[0],
+            )
+            deleted = conn.execute(
+                "DELETE FROM users WHERE id = ? AND role = 'user' AND balance_cents = 0",
+                (user_id,),
+            )
+            if deleted.rowcount != 1:
+                return self._error(409, "The customer account changed. Refresh the dashboard and try again.")
+
+        return self._json(200, {
+            "ok": True,
+            "user_id": user_id,
+            "username": customer["username"],
+            "message": "Customer account deleted.",
         })
 
     def api_admin_delete_payment(self, payload):
