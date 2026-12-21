@@ -375,6 +375,20 @@
       tr.appendChild(cell(money(user.balance), "atable__mono"));
       tr.appendChild(cell(user.role, "atable__role"));
 
+      var actionCell = document.createElement("td");
+      actionCell.className = "atable__actions";
+      if (user.role === "user") {
+        var deleteButton = document.createElement("button");
+        deleteButton.className = "abtn abtn--no";
+        deleteButton.type = "button";
+        deleteButton.setAttribute("data-delete-account", user.id);
+        deleteButton.textContent = "Delete account";
+        actionCell.appendChild(deleteButton);
+      } else {
+        actionCell.appendChild(cell("Protected", "atable__role"));
+      }
+      tr.appendChild(actionCell);
+
       ui.usersBody.appendChild(tr);
     });
   }
@@ -734,6 +748,39 @@
         button.disabled = false;
         button.textContent = label;
       });
+  });
+
+  ui.usersBody.addEventListener("click", function (event) {
+    var button = event.target.closest("[data-delete-account]");
+    if (!button) return;
+    var userId = Number(button.getAttribute("data-delete-account"));
+    var row = button.closest("tr");
+    var username = row ? row.cells[1].textContent.trim() : "this customer";
+    if (!window.confirm(
+      "Permanently delete the account for " + username + "?\\n\\n" +
+      "This removes the account, signs out its sessions, and deletes its associated payment and order history. " +
+      "Accounts with money remaining in the wallet cannot be deleted. This action cannot be undone."
+    )) return;
+    button.disabled = true;
+    button.textContent = "Deleting…";
+    fetch("api/admin/account/delete", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: userId })
+    }).then(function (response) {
+      return response.json().catch(function () { return {}; }).then(function (body) {
+        return { ok: response.ok, body: body };
+      });
+    }).then(function (result) {
+      if (!result.ok) throw new Error(result.body.error || "Could not delete account.");
+      note("Account " + username + " deleted.", "ok");
+      return load();
+    }).catch(function (error) {
+      note(error.message || "Could not delete account.", "warn");
+      button.disabled = false;
+      button.textContent = "Delete account";
+    });
   });
 
   ui.pendingBody.addEventListener("click", function (event) {
