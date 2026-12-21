@@ -385,7 +385,7 @@
         deleteButton.textContent = "Delete account";
         actionCell.appendChild(deleteButton);
       } else {
-        actionCell.appendChild(cell("Protected", "atable__role"));
+        actionCell.textContent = "Protected";
       }
       tr.appendChild(actionCell);
 
