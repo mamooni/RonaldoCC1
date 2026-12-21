@@ -989,6 +989,10 @@ def _migrate(conn):
             conn.execute("ALTER TABLE payments ADD COLUMN source TEXT NOT NULL DEFAULT 'deposit'")
         if "revenue_included" not in payment_cols:
             conn.execute("ALTER TABLE payments ADD COLUMN revenue_included INTEGER NOT NULL DEFAULT 1")
+        if "reversed_at" not in payment_cols:
+            conn.execute("ALTER TABLE payments ADD COLUMN reversed_at INTEGER")
+        if "reversed_by" not in payment_cols:
+            conn.execute("ALTER TABLE payments ADD COLUMN reversed_by INTEGER")
 
     cols = _table_columns(conn, "users")
     if "role" not in cols:
@@ -1324,6 +1328,10 @@ def init_mysql():
             conn.execute("ALTER TABLE payments ADD COLUMN source VARCHAR(20) NOT NULL DEFAULT 'deposit'")
         if "revenue_included" not in payment_cols:
             conn.execute("ALTER TABLE payments ADD COLUMN revenue_included TINYINT(1) NOT NULL DEFAULT 1")
+        if "reversed_at" not in payment_cols:
+            conn.execute("ALTER TABLE payments ADD COLUMN reversed_at BIGINT NULL")
+        if "reversed_by" not in payment_cols:
+            conn.execute("ALTER TABLE payments ADD COLUMN reversed_by INT UNSIGNED NULL")
 
         # MySQL/TiDB deployments need an explicit additive migration too.
         product_cols = _table_columns(conn, "expensive_products")
@@ -2052,6 +2060,7 @@ POST_ROUTES = {
     "/api/legitimate-product-name": "api_legitimate_product_name",
     "/api/visitor/ping": "api_visitor_ping",
     "/api/admin/payment": "api_admin_payment",
+    "/api/admin/payment/revert": "api_admin_revert_payment",
     "/api/admin/payment/delete": "api_admin_delete_payment",
     "/api/admin/credit": "api_admin_credit",
     "/api/admin/payment/revenue": "api_admin_payment_revenue",
@@ -3075,7 +3084,7 @@ class Handler(BaseHTTPRequestHandler):
             ).fetchall()
             payment_rows = conn.execute(
                 "SELECT p.id, p.user_id, u.username, p.amount_cents, p.asset, "
-                "p.network, p.status, p.source, p.revenue_included, "
+                "p.network, p.status, p.source, p.revenue_included, p.reversed_at, "
                 "p.created_at, p.decided_at, p.decided_by "
                 "FROM payments p JOIN users u ON u.id = p.user_id "
                 "ORDER BY p.id DESC"
@@ -3229,6 +3238,7 @@ class Handler(BaseHTTPRequestHandler):
         confirmed = [
             pay for pay in payments
             if pay["status"] == "confirmed"
+            and not pay.get("reversed_at")
             and pay.get("source") != "manual"
         ]
         stats = {
@@ -3242,7 +3252,7 @@ class Handler(BaseHTTPRequestHandler):
             "cancelled": len([p for p in payments if p["status"] == "cancelled"]),
             "revenue": dollars(
                 sum(int(round(p["amount"] * 100)) for p in payments
-                    if p["status"] == "confirmed" and p.get("revenue_included", 1))
+                    if p["status"] == "confirmed" and not p.get("reversed_at") and p.get("revenue_included", 1))
                 + sum(int(row["amount_cents"]) for row in adjustment_rows)
             ),
         }
@@ -3478,6 +3488,76 @@ class Handler(BaseHTTPRequestHandler):
             "id": payment_id,
             "wallet_unchanged": True,
             "message": "Payment removed from history. Customer wallet was not changed.",
+        })
+
+    def api_admin_revert_payment(self, payload):
+        """Reverse a confirmed customer deposit and its revenue exactly once."""
+        admin = self._require_admin()
+        if admin is None:
+            return self._json(403, {"error": "Admins only."})
+        if admin_throttle.hit(admin["id"]):
+            return self._error(429, "Slow down for a moment.")
+        if not isinstance(payload, dict):
+            return self._error(400, "Invalid request.")
+        try:
+            payment_id = int(payload.get("id"))
+            if payment_id < 1:
+                raise ValueError
+        except (TypeError, ValueError):
+            return self._error(400, "A valid payment ID is required.")
+
+        now = int(time.time())
+        with db(write=True) as conn:
+            payment = conn.execute(
+                "SELECT id, user_id, amount_cents, status, source, reversed_at "
+                "FROM payments WHERE id = ?",
+                (payment_id,),
+            ).fetchone()
+            if payment is None:
+                return self._error(404, "Deposit not found.")
+            if payment["source"] == "manual":
+                return self._error(409, "Manual wallet credits cannot be reverted as deposits.")
+            if payment["status"] != "confirmed":
+                return self._error(409, "Only confirmed deposits can be reverted.")
+            if payment["reversed_at"]:
+                return self._error(409, "This deposit has already been reverted.")
+
+            debited = conn.execute(
+                "UPDATE users SET balance_cents = balance_cents - ? "
+                "WHERE id = ? AND balance_cents >= ?",
+                (payment["amount_cents"], payment["user_id"], payment["amount_cents"]),
+            )
+            if debited.rowcount != 1:
+                return self._error(
+                    409,
+                    "The customer's wallet balance is lower than this deposit. "
+                    "No changes were made; review the account manually."
+                )
+
+            marked = conn.execute(
+                "UPDATE payments SET reversed_at = ?, reversed_by = ?, revenue_included = 0 "
+                "WHERE id = ? AND status = 'confirmed' AND reversed_at IS NULL",
+                (now, admin["id"], payment_id),
+            )
+            if marked.rowcount != 1:
+                raise RuntimeError("Deposit reversal state changed unexpectedly.")
+
+            balance_row = conn.execute(
+                "SELECT balance_cents FROM users WHERE id = ?", (payment["user_id"],)
+            ).fetchone()
+            audit(
+                conn, "payment.reverted", actor=admin, target=payment_id,
+                detail=(
+                    f"Reversed deposit of {dollars(payment['amount_cents']):.2f} "
+                    f"for user #{payment['user_id']}; wallet debited and revenue excluded."
+                ),
+                ip=self.client_address[0],
+            )
+
+        return self._json(200, {
+            "ok": True, "id": payment_id, "status": "reversed",
+            "balance": dollars(balance_row["balance_cents"]),
+            "message": "Deposit reversed. Customer wallet and revenue were adjusted.",
         })
 
     def api_admin_payment(self, payload):
