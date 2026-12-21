@@ -273,9 +273,10 @@
         failed: "Failed",
         cancelled: "Cancelled"
       };
+      if (payment.reversed_at) statusLabels.confirmed = "Reversed";
       var statusStyles = {
         awaiting_payment: "wait",
-        confirmed: "ok",
+        confirmed: payment.reversed_at ? "no" : "ok",
         failed: "no",
         cancelled: "muted"
       };
@@ -305,6 +306,14 @@
 
       var actionCell = document.createElement("td");
       actionCell.className = "atable__actions";
+      if (payment.source !== "manual" && payment.status === "confirmed" && !payment.reversed_at) {
+        var revert = document.createElement("button");
+        revert.className = "abtn abtn--no";
+        revert.type = "button";
+        revert.setAttribute("data-revert-payment", payment.id);
+        revert.textContent = "Revert deposit";
+        actionCell.appendChild(revert);
+      }
       var remove = document.createElement("button");
       remove.className = "abtn abtn--no";
       remove.type = "button";
@@ -624,6 +633,36 @@
   }
 
   ui.historyBody.addEventListener("click", function (event) {
+    var revertButton = event.target.closest("[data-revert-payment]");
+    if (revertButton) {
+      var revertId = revertButton.getAttribute("data-revert-payment");
+      if (!window.confirm(
+        "Revert confirmed deposit #" + revertId + "?\\n\\n" +
+        "This deducts the full credited amount from the customer's wallet and removes it from confirmed revenue. " +
+        "If the wallet balance is too low, the reversal is rejected. This cannot be undone."
+      )) return;
+      revertButton.disabled = true;
+      revertButton.textContent = "Reverting…";
+      fetch("api/admin/payment/revert", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ id: Number(revertId) })
+      })
+        .then(parseResponse)
+        .then(function (result) {
+          if (!result.ok) throw new Error(result.body.error || "Could not revert deposit.");
+          note("Deposit #" + revertId + " reverted. New wallet balance: " + money(result.body.balance) + ".", "ok");
+          return loadDashboard();
+        })
+        .catch(function (error) {
+          note(error.message || "Could not revert deposit.", "warn");
+          revertButton.disabled = false;
+          revertButton.textContent = "Revert deposit";
+        });
+      return;
+    }
+
     var revenueButton = event.target.closest("[data-payment-revenue]");
     if (revenueButton) {
       var paymentId = Number(revenueButton.getAttribute("data-payment-revenue"));
