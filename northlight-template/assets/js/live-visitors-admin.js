@@ -27,7 +27,22 @@
     items.forEach(function (item) {
       var tr = document.createElement("tr");
       cell(tr, item.username);
-      cell(tr, item.title || item.page || "—");
+      var pageCell = document.createElement("td");
+      var pageLabel = item.title || item.page || "—";
+      // Only link to same-site absolute paths, and only while the customer is online.
+      if (item.status !== "Offline" && typeof item.page === "string" &&
+          item.page.charAt(0) === "/" && item.page.charAt(1) !== "/") {
+        var pageLink = document.createElement("a");
+        pageLink.href = item.page;
+        pageLink.target = "_blank";
+        pageLink.rel = "noopener noreferrer";
+        pageLink.textContent = pageLabel;
+        pageLink.title = "Open the page this customer is currently viewing";
+        pageCell.appendChild(pageLink);
+      } else {
+        pageCell.textContent = pageLabel;
+      }
+      tr.appendChild(pageCell);
       cell(tr, item.status);
       cell(tr, item.last_seen ? timeAgo(item.last_seen) : "No recorded visit");
       body.appendChild(tr);
