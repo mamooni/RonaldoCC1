@@ -2545,6 +2545,16 @@ class Handler(BaseHTTPRequestHandler):
                     "last_seen": 0,
                 })
 
+        # Put currently online customers first, newest heartbeat at the top.
+        # Offline customers remain listed underneath in username order.
+        customers.sort(
+            key=lambda item: (
+                item["status"] == "Offline",
+                -int(item.get("last_seen") or 0) if item["status"] != "Offline" else 0,
+                str(item.get("username") or "").casefold(),
+            )
+        )
+
         online_count = sum(1 for item in customers if item["status"] != "Offline")
         return self._json(200, {
             "customers": customers,
