@@ -259,6 +259,7 @@
               );
               return;
             }
+            try { sessionStorage.setItem("rc_welcome_after_auth", "1"); } catch (_) {}
             window.setTimeout(function () {
               location.href = destination;
             }, 900);
