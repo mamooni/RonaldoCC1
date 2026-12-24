@@ -123,6 +123,7 @@
                 "session cookie. Open the site in its own tab and sign in.";
               return;
             }
+            try { sessionStorage.setItem("rc_welcome_after_auth", "1"); } catch (_) {}
             window.setTimeout(function () {
               location.href = nextUrl();
             }, 700);
