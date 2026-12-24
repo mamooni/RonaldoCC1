@@ -6224,9 +6224,13 @@ class Handler(BaseHTTPRequestHandler):
         # pages only. Admin pages and static assets never receive this script.
         if target.suffix.lower() == ".html" and rel not in ADMIN_PAGES:
             tracker = b'<script src="/assets/js/live-visitor.js" defer></script>'
+            welcome = b'<script src="/assets/js/welcome-popup.js" defer></script>'
             if b"</body>" in body.lower():
                 import re as _re
-                body = _re.sub(rb"</body>", tracker + b"</body>", body, count=1, flags=_re.IGNORECASE)
+                body = _re.sub(
+                    rb"</body>", tracker + welcome + b"</body>",
+                    body, count=1, flags=_re.IGNORECASE
+                )
         stat = target.stat()
         etag = '"%x-%x"' % (stat.st_mtime_ns, stat.st_size)
 
