@@ -472,7 +472,10 @@
       ));
 
       var summary = (order.items || []).map(function (item) {
-        return item.title + " × " + item.quantity +
+        var productId = item.product_code
+          ? "ID: " + item.product_code
+          : "ID: unavailable";
+        return item.title + " (" + productId + ") × " + item.quantity +
           " (" + money(item.price) + " each)";
       }).join(" · ");
 
