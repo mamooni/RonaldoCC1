@@ -3141,8 +3141,9 @@ class Handler(BaseHTTPRequestHandler):
             ).fetchall()
 
             legitimate_item_rows = conn.execute(
-                "SELECT i.order_id, i.title, i.price_cents, i.quantity "
+                "SELECT i.order_id, i.product_id, p.product_code, i.title, i.price_cents, i.quantity "
                 "FROM legitimate_product_order_items i "
+                "LEFT JOIN legitimate_products p ON p.id = i.product_id "
                 "JOIN legitimate_product_orders o ON o.id = i.order_id "
                 "WHERE o.id IN ("
                 "SELECT id FROM legitimate_product_orders "
@@ -3195,6 +3196,7 @@ class Handler(BaseHTTPRequestHandler):
         for item in legitimate_item_rows:
             legitimate_items_by_order.setdefault(item["order_id"], []).append({
                 "title": item["title"],
+                "product_code": item["product_code"],
                 "price": dollars(item["price_cents"]),
                 "quantity": item["quantity"],
             })
